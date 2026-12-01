@@ -110,6 +110,12 @@ class MultiClassModel:
         self.delay_sum = np.zeros((C, n))  # sum of message delays, s
         self.delay_max = np.zeros((C, n))
         self.k = 0  # steps completed
+        self._injected = np.zeros((C, n))
+        self.class_index = {c.name: i for i, c in enumerate(self.classes)}
+
+    def inject(self, class_name: str, bits: np.ndarray) -> None:
+        """Queue extra bits (e.g. federated model updates) at the start of the next step."""
+        self._injected[self.class_index[class_name]] += bits
 
     # ------------------------------------------------------------------
     def step(self, rate_mbps: np.ndarray) -> TrafficOutcome:
@@ -120,10 +126,13 @@ class MultiClassModel:
         # 1) arrivals
         for c, proc in enumerate(self.arrivals):
             bits, upd = proc.draw(k)
+            bits = bits + self._injected[c]
             self.backlog[c] += bits
             self.arrived[c] += bits
             for i in np.flatnonzero(bits > 0):
                 self.queues[c][i].append([t0, float(bits[i]), bool(upd[i])])
+
+        self._injected[:] = 0.0
 
         # 2) expiry
         for c, cc in enumerate(self.classes):

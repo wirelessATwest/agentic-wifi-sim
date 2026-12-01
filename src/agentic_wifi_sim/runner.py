@@ -38,6 +38,8 @@ class RunResult:
     max_conservation_error_bits: float = 0.0
     wall_time_s: float = 0.0
     realizations: list[int] = field(default_factory=list)
+    # per-realization coordination audit (messages, bytes, directives), if any
+    audit: dict[str, list[float]] = field(default_factory=dict)
 
 
 def run_realization(scheme, cfg: SimConfig, layouts: np.ndarray, r: int):
@@ -48,8 +50,13 @@ def run_realization(scheme, cfg: SimConfig, layouts: np.ndarray, r: int):
     scheme.reset(r, topo.neighbour_mask(cfg.radio.neighbour_rssi_threshold_dbm))
 
     T, N = cfg.num_steps, cfg.num_aps
+    fl_class = cfg.agents.fl_overhead_class
     series = {m: np.zeros((T, N)) for m in METRICS}
     for t in range(1, T + 1):
+        if fl_class:
+            extra_bits = scheme.overhead_bits()
+            if extra_bits is not None:
+                queues.inject(fl_class, extra_bits)
         links = scheme.select(t)
         p = phy.step(links)
         q = queues.step(p.rate_mbps)
@@ -62,6 +69,7 @@ def run_realization(scheme, cfg: SimConfig, layouts: np.ndarray, r: int):
                 xr_delay_s=q.xr_delay_s,
                 qoe=q.qoe,
                 extra=q.extra,
+                num_interferers=p.num_interferers,
             ),
         )
         for key, val in q.extra.items():
@@ -90,6 +98,7 @@ def run_scheme(
     per_ap_mean: dict[str, np.ndarray] = {}
     traces: dict[str, np.ndarray] | None = {} if keep_traces else None
     worst_err = 0.0
+    audit: dict[str, list[float]] = {}
     t0 = time.perf_counter()
     for k, r in enumerate(realizations):
         series, queues = run_realization(scheme, cfg, layouts, r)
@@ -100,6 +109,8 @@ def run_scheme(
         for m, v in queues.final_stats().items():
             per_ap_mean.setdefault(f"final_{m}", np.zeros((R, N)))[k] = v
         worst_err = max(worst_err, queues.conservation_error_bits())
+        for key, val in scheme.audit().items():
+            audit.setdefault(key, []).append(val)
         if progress and (k + 1) % max(1, R // 10) == 0:
             print(f"  {name}: {k + 1}/{R} realizations", flush=True)
     return RunResult(
@@ -110,4 +121,5 @@ def run_scheme(
         max_conservation_error_bits=worst_err,
         wall_time_s=time.perf_counter() - t0,
         realizations=realizations,
+        audit=audit,
     )

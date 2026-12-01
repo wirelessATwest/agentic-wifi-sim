@@ -22,12 +22,14 @@ import json
 from datetime import datetime
 from pathlib import Path
 
-from .config import NESXR26_AP_COUNTS, SimConfig, multiclass_config, nesxr26_config
+from . import agents  # noqa: F401  (registers the agent schemes)
+from .config import NESXR26_AP_COUNTS, SimConfig, multiclass_config, multiclass_fl_config, nesxr26_config
 from .io import save_result, write_legacy, write_manifest, write_overall_summary
 from .runner import run_scheme
 from .schemes import SCHEMES
 
-PRESETS = {"nesxr26": nesxr26_config, "multiclass": multiclass_config}
+PRESETS = {"nesxr26": nesxr26_config, "multiclass": multiclass_config, "multiclass_fl": multiclass_fl_config}
+BASELINE_SCHEMES = ["fixed", "random", "rl", "frl"]
 
 
 def _parse_value(text: str):
@@ -41,7 +43,8 @@ def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="agentic_wifi_sim")
     sub = p.add_subparsers(dest="cmd", required=True)
     r = sub.add_parser("run", help="run one or more schemes")
-    r.add_argument("--schemes", nargs="+", default=list(SCHEMES), choices=list(SCHEMES))
+    r.add_argument("--schemes", nargs="+", default=BASELINE_SCHEMES, choices=list(SCHEMES),
+                   help="default: the four NESXR schemes; agent schemes: crl, cfl, cfl_orch")
     r.add_argument("--aps", nargs="+", type=int, default=list(NESXR26_AP_COUNTS))
     r.add_argument("--realizations", type=int, default=None)
     r.add_argument("--steps", type=int, default=None)
