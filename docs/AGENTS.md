@@ -67,3 +67,51 @@ directives are counted in the audit.
 The rule-based orchestrator is the **baseline for step 4**. The LLM orchestrator will
 issue the same directive types through the same validator, so the ablation
 (LLM vs rules vs none) changes only the decision-maker.
+
+## Layer 3: LLM orchestrator (`cfl_llm`)
+
+`cfl_llm` is `cfl` with Claude at layer 3 (`llm_orchestrator.py`). Layers 1 and 2
+are identical to `cfl` and `cfl_orch`. With an LLM that issues no directives,
+`cfl_llm` reproduces `cfl` exactly (tested). So the ablation **none vs rules
+vs LLM** changes only the decision-maker.
+
+Every `orchestrator_interval_steps` the orchestrator sends Claude:
+
+- the operator's **intent** in plain language (`agents.operator_intent`), and
+- a JSON **network report**: per-AP and per-class QoE over the last window, the
+  worst APs, the current federation interval and reward mode, which APs are
+  boosted, and its last three decisions with whether each was applied.
+
+Claude answers in a fixed JSON schema (structured outputs): a short `analysis` (anomalies and their likely
+causes) and a list of directives (`set_fed_interval`, `boost_exploration`,
+`set_reward`). Each one goes through the same `DirectiveValidator` as the rules,
+plus a privacy check: `set_reward = neighbour_min` is refused unless the policy
+allows `qoe_summary` messages. The LLM never sets links. It runs about once per
+second of simulated time, not every 10 ms.
+
+### Running it
+
+```bash
+pip install -e ".[llm]"
+export ANTHROPIC_API_KEY=...          # or: ant auth login
+python -m agentic_wifi_sim run --preset multiclass_fl --aps 16 --realizations 20 \
+    --schemes cfl cfl_orch cfl_llm
+```
+
+Settings (`agents.*`): `llm_model` (default `claude-opus-5-5`), `llm_effort`
+(default `medium`), `llm_max_tokens`, `operator_intent`, `llm_mode`, `llm_cache_path`.
+
+### Reproducibility and cost
+
+Every request and answer is appended to `llm_cache.jsonl` in the run directory,
+keyed by a hash of the full request. That file is also the decision log.
+
+- `llm_mode=cached` (default): a prompt seen before is answered from the cache.
+  Re-running an experiment costs nothing and gives identical results.
+- `llm_mode=replay`: cache only. It reproduces a published run offline and fails on
+  any prompt that isn't in the cache.
+- `llm_mode=live`: always call the API, for example to measure run-to-run variance of the LLM.
+
+There are 10 calls per realization at the defaults (1000 steps, interval 100). Each call is a
+small prompt of about 1–2k tokens. Check the cost of a short run before a full sweep:
+`summary.csv` reports `mean_llm_calls` and `mean_llm_cache_hits`.

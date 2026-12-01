@@ -198,8 +198,24 @@ class AgentConfig:
     qoe_alarm_threshold: float = 0.5  # worst-user QoE below this triggers action
     exploration_boost: float = 0.3  # epsilon given to APs flagged by the orchestrator
     exploration_boost_steps: int = 50
+    # ---- layer 3: LLM orchestrator (cfl_llm)
+    operator_intent: str = (
+        "Maximise worst-user QoE across all APs. Keep digital-twin data fresh and "
+        "AI requests within their deadlines. Keep federation overhead low when the "
+        "network is healthy."
+    )
+    llm_model: str = "claude-opus-5-5"
+    llm_effort: str = "medium"  # low | medium | high | xhigh | max
+    llm_max_tokens: int = 4000
+    # "cached": reuse a cached answer for an identical prompt, call the API otherwise
+    # "replay": cache only, fail on a miss (exact, offline reproduction of a run)
+    # "live":   always call the API (still records to the cache)
+    llm_mode: str = "cached"
+    llm_cache_path: str = "llm_cache.jsonl"
 
     def __post_init__(self) -> None:
+        if self.llm_mode not in ("cached", "replay", "live"):
+            raise ValueError(f"unknown llm_mode {self.llm_mode!r}")
         if self.reward not in ("local", "neighbour_min"):
             raise ValueError(f"unknown agent reward {self.reward!r}")
         if not (1 <= self.min_fed_interval_steps <= self.fed_interval_steps <= self.max_fed_interval_steps):

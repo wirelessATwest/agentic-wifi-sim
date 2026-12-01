@@ -36,9 +36,9 @@ experiments stay reproducible. The paper claim is tested by ablation:
    per-class queues with conservation checks; per-class QoE;
    AoI for digital-twin updates; deadline misses; fairness metrics. (FL overhead
    traffic moves to step 3, tied to real aggregation rounds.)
-3. **Layers 1 and 2** *(PR #3, see [AGENTS.md](AGENTS.md))*. AP-agent interface; neighbour message bus with privacy
+3. **Layers 1 and 2** *(done, PR #3, see [AGENTS.md](AGENTS.md))*. AP-agent interface; neighbour message bus with privacy
    policy and audit log; real federated aggregation of model parameters; rule-based L3.
-4. **LLM orchestrator and evaluation.** L3 LLM through validated tool calls, with
+4. **LLM orchestrator and evaluation** *(orchestrator: PR #4, see [AGENTS.md](AGENTS.md); sweeps and figures next)*. L3 LLM through validated tool calls, with
    cache/replay; ablation sweeps; paper figures.
 
 Later: privacy mechanisms (secure aggregation, differential privacy) as separately

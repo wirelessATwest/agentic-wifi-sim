@@ -13,6 +13,7 @@ dependencies = ["numpy>=1.24"]
 [project.optional-dependencies]
 dev = ["pytest>=7"]
 plot = ["matplotlib>=3.7"]
+llm = ["anthropic>=2.15"]
 
 [project.scripts]
 agentic-wifi-sim = "agentic_wifi_sim.cli:main"
