@@ -64,9 +64,8 @@ directive kind, that the interval is an integer within
 and that no more than half the APs are boosted at once. Applied and rejected
 directives are counted in the audit.
 
-The rule-based orchestrator is the **baseline for step 4**. The LLM orchestrator will
-issue the same directive types through the same validator, so the ablation
-(LLM vs rules vs none) changes only the decision-maker.
+The rule-based orchestrator is the baseline for the LLM orchestrator below, which
+issues the same directive types through the same validator.
 
 ## Layer 3: LLM orchestrator (`cfl_llm`)
 
