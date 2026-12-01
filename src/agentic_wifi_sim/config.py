@@ -174,6 +174,41 @@ class LearningConfig:
 
 
 @dataclass(frozen=True)
+class AgentConfig:
+    """Layer 1 (AP agents), layer 2 (coordination) and layer 3 (orchestrator) settings.
+
+    Used by the agent schemes ``crl``, ``cfl`` and ``cfl_orch``.
+    """
+
+    learning_rate: float = 0.05  # SGD step for the per-action linear value model
+    exploration_floor: float = 0.0  # epsilon never drops below this
+    # reward each AP learns from: its own QoE, or the min QoE of its neighbourhood
+    reward: str = "local"  # "local" or "neighbour_min"
+    # ---- layer 2: federation
+    fed_interval_steps: int = 50  # FedAvg every K steps (cfl, cfl_orch)
+    bytes_per_param: int = 4  # float32 model parameters on the air
+    # message kinds an AP may send; anything else is refused and logged
+    allowed_messages: tuple[str, ...] = ("model_update", "qoe_summary")
+    # traffic class that carries federation traffic ("" = account only, no airtime)
+    fl_overhead_class: str = ""
+    # ---- layer 3: rule-based orchestrator (cfl_orch)
+    orchestrator_interval_steps: int = 100
+    min_fed_interval_steps: int = 10
+    max_fed_interval_steps: int = 500
+    qoe_alarm_threshold: float = 0.5  # worst-user QoE below this triggers action
+    exploration_boost: float = 0.3  # epsilon given to APs flagged by the orchestrator
+    exploration_boost_steps: int = 50
+
+    def __post_init__(self) -> None:
+        if self.reward not in ("local", "neighbour_min"):
+            raise ValueError(f"unknown agent reward {self.reward!r}")
+        if not (1 <= self.min_fed_interval_steps <= self.fed_interval_steps <= self.max_fed_interval_steps):
+            raise ValueError("need 1 <= min_fed_interval <= fed_interval <= max_fed_interval")
+        if self.learning_rate <= 0:
+            raise ValueError("learning_rate must be positive")
+
+
+@dataclass(frozen=True)
 class SimConfig:
     num_aps: int = 16
     num_realizations: int = 500
@@ -186,6 +221,7 @@ class SimConfig:
     # "multiclass": the classes in ``multiclass`` (``traffic.step_duration_s`` is still the step).
     traffic_model: str = "nesxr"
     multiclass: MultiClassConfig = field(default_factory=MultiClassConfig)
+    agents: AgentConfig = field(default_factory=AgentConfig)
 
     def __post_init__(self) -> None:
         if self.num_aps < 1:
@@ -207,6 +243,9 @@ class SimConfig:
             raise ValueError(f"unknown traffic_model {self.traffic_model!r}")
         if self.traffic_model == "multiclass" and not self.multiclass.classes:
             raise ValueError("multiclass traffic needs at least one class")
+        fl = self.agents.fl_overhead_class
+        if fl and fl not in [c.name for c in self.multiclass.classes]:
+            raise ValueError(f"fl_overhead_class {fl!r} is not a multiclass traffic class")
 
     # ---- helpers -------------------------------------------------------
     def with_overrides(self, **kwargs: Any) -> "SimConfig":
@@ -241,11 +280,15 @@ class SimConfig:
         mc_d = dict(data.pop("multiclass", {}))
         mc_d["classes"] = tuple(ClassConfig(**c) for c in mc_d.get("classes", ()))
         multiclass = MultiClassConfig(**mc_d)
+        ag_d = dict(data.pop("agents", {}))
+        if "allowed_messages" in ag_d:
+            ag_d["allowed_messages"] = tuple(ag_d["allowed_messages"])
+        agents = AgentConfig(**ag_d)
         known = {f.name for f in fields(cls)}
         unknown = set(data) - known
         if unknown:
             raise ValueError(f"unknown config keys: {sorted(unknown)}")
-        return cls(radio=radio, traffic=traffic, learning=learning, multiclass=multiclass, **data)
+        return cls(radio=radio, traffic=traffic, learning=learning, multiclass=multiclass, agents=agents, **data)
 
     def save_json(self, path: str | Path) -> None:
         Path(path).write_text(json.dumps(self.to_dict(), indent=2) + "\n")
@@ -326,6 +369,23 @@ def multiclass_config(**overrides: Any) -> SimConfig:
             classes=(XR_CLASS, DIGITAL_TWIN_CLASS, AI_CLASS, BACKGROUND_CLASS),
             work_conserving=True,
         ),
+    )
+    return base.with_overrides(**overrides) if overrides else base
+
+
+FL_OVERHEAD_CLASS = ClassConfig(
+    name="fl", arrival="constant", rate_mbps=0.0,  # filled by federation rounds
+    capacity_share=0.0, priority=0, qoe="none", is_overhead=True,
+)
+
+
+def multiclass_fl_config(**overrides: Any) -> SimConfig:
+    """``multiclass_config()`` plus an ``fl`` class that carries the model
+    updates of federated agents, so federation costs airtime."""
+    base = multiclass_config()
+    base = base.with_overrides(
+        multiclass=replace(base.multiclass, classes=base.multiclass.classes + (FL_OVERHEAD_CLASS,)),
+        **{"agents.fl_overhead_class": "fl"},
     )
     return base.with_overrides(**overrides) if overrides else base
 

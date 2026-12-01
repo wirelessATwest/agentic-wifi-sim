@@ -8,7 +8,8 @@ The first version is a clean port of the NESXR 2026 FeMLA simulation (Fixed,
 Random, RL and FRL multi-link aggregation with an XR QoE model). It reproduces
 the published Fixed, Random and RL results. See [docs/ROADMAP.md](docs/ROADMAP.md)
 for where it is going, [docs/MODEL.md](docs/MODEL.md) for exactly what is modelled,
-and [docs/TRAFFIC.md](docs/TRAFFIC.md) for the multi-class traffic model.
+[docs/TRAFFIC.md](docs/TRAFFIC.md) for the multi-class traffic model and
+[docs/AGENTS.md](docs/AGENTS.md) for the agent layers.
 
 ## Install
 
@@ -29,6 +30,10 @@ python -m agentic_wifi_sim run --legacy-txt
 
 # multi-class traffic: XR, digital twin, AI service, background
 python -m agentic_wifi_sim run --preset multiclass --aps 16 --realizations 20
+
+# layered agents: contextual RL, + federated averaging, + rule-based orchestrator
+python -m agentic_wifi_sim run --preset multiclass_fl --aps 16 --realizations 20 \
+    --schemes rl frl crl cfl cfl_orch
 
 # change any parameter
 python -m agentic_wifi_sim run --aps 8 --set traffic.xr_arrival_mbps=20 --set learning.fair_strategy=3
@@ -66,6 +71,8 @@ src/agentic_wifi_sim/
   traffic.py    NESXR XR/background queues, delay proxy, QoE
   multiclass.py multi-class arrivals, scheduler, FIFO queues, AoI, deadlines, per-class QoE
   schemes.py    Fixed, Random, RL, FRL behind one select/learn interface
+  agents.py     L1 contextual AP agents, FedAvg (cfl), rule-based L3 orchestrator (cfl_orch)
+  coordination.py  L2 message bus: privacy policy, neighbour-only delivery, audit log
   runner.py     realization loop
   metrics.py    worst-user, fairness and summary metrics
   io.py         run directories, config snapshots, NESXR-compatible output

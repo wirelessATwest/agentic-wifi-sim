@@ -119,7 +119,12 @@ def _traces_to_cdf_matrix(trace: np.ndarray) -> np.ndarray:
 
 
 def write_legacy(out_dir: Path, res: RunResult) -> None:
-    """Write acc*/cdf* text files with the NESXR names (cdf* only if traces kept)."""
+    """Write acc*/cdf* text files with the NESXR names (cdf* only if traces kept).
+
+    Only the four NESXR schemes have legacy names; other schemes are skipped.
+    """
+    if res.scheme not in _LEGACY_TAG:
+        return
     d = out_dir / res.scheme
     d.mkdir(parents=True, exist_ok=True)
     n = res.config.num_aps

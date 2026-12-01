@@ -16,6 +16,11 @@ def jain_index(x: np.ndarray) -> float:
     return float(np.sum(x) ** 2 / denom)
 
 
+def _nanmean(v: np.ndarray) -> float:
+    v = np.asarray(v, dtype=float)
+    return float(np.nanmean(v)) if np.isfinite(v).any() else float("nan")
+
+
 def proportional_fairness(x: np.ndarray, floor: float = 1e-6) -> float:
     """Mean of log(x), the proportional-fairness utility per user."""
     return float(np.mean(np.log(np.maximum(np.asarray(x, dtype=float), floor))))
@@ -59,7 +64,7 @@ def per_realization_summary(res: RunResult) -> list[dict[str, float]]:
             rows[-1][f"avg_{key}"] = float(v.mean())
             rows[-1][f"worst_{key}"] = float(v.max() if key.endswith("_aoi_ms") else v.min())
         for key in finals:
-            rows[-1][f"avg_{key[len('final_'):]}"] = float(np.nanmean(res.per_ap_mean[key][k]))
+            rows[-1][f"avg_{key[len('final_'):]}"] = _nanmean(res.per_ap_mean[key][k])
     return rows
 
 
@@ -92,6 +97,7 @@ def overall_summary(res: RunResult) -> dict[str, float]:
         "mean_propfair_qoe": float(np.mean([proportional_fairness(x) for x in m["qoe"]])),
         "qoe_outage_prob": float(np.mean(m["qoe"] < QOE_OUTAGE_THRESHOLD)),
         **_class_summary(res),
+        **{f"mean_{k}": float(np.mean(v)) for k, v in res.audit.items()},
         "max_conservation_error_bits": res.max_conservation_error_bits,
         "wall_time_s": res.wall_time_s,
     }
@@ -109,7 +115,7 @@ def _class_summary(res: RunResult) -> dict[str, float]:
     for key in finals:
         name = key[len("final_"):]
         v = res.per_ap_mean[key]
-        out[f"mean_{name}"] = float(np.nanmean(v))
+        out[f"mean_{name}"] = _nanmean(v)
         if name.endswith("_deadline_miss_ratio"):
-            out[f"p95_{name}"] = float(np.nanpercentile(v, 95))
+            out[f"p95_{name}"] = float(np.nanpercentile(v, 95)) if np.isfinite(v).any() else float("nan")
     return out

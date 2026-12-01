@@ -32,6 +32,7 @@ class Observation:
     xr_delay_s: np.ndarray
     qoe: np.ndarray
     extra: dict[str, np.ndarray] = field(default_factory=dict)  # per-class series
+    num_interferers: np.ndarray | None = None  # APs sharing at least one link
 
 
 class Scheme:
@@ -51,6 +52,14 @@ class Scheme:
 
     def learn(self, t: int, obs: Observation) -> None:
         pass
+
+    def overhead_bits(self) -> np.ndarray | None:
+        """Bits per AP this scheme wants sent as learning/control traffic next step."""
+        return None
+
+    def audit(self) -> dict[str, float]:
+        """Per-realization coordination statistics (messages, bytes, directives)."""
+        return {}
 
 
 class FixedScheme(Scheme):
@@ -208,6 +217,8 @@ SCHEMES: dict[str, type[Scheme]] = {
 
 
 def make_scheme(name: str, cfg: SimConfig) -> Scheme:
+    from . import agents  # noqa: F401  (registers the agent schemes)
+
     try:
         return SCHEMES[name](cfg)
     except KeyError:
