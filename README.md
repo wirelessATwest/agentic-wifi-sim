@@ -1,5 +1,88 @@
 # agentic-wifi-sim
 
-Agentic multi-AP Wi-Fi simulator: traffic-aware AP agents, federated coordination and LLM orchestration.
+A Python simulator for **agentic AI in dense multi-AP Wi-Fi**. Traffic-aware AP agents
+choose multi-link configurations, coordinate with neighbours, and are steered by
+a higher-level orchestrator.
 
-Work in progress. See open pull requests.
+The first version is a clean port of the NESXR 2026 FeMLA simulation (Fixed,
+Random, RL and FRL multi-link aggregation with an XR QoE model). It reproduces
+the published Fixed, Random and RL results. See [docs/ROADMAP.md](docs/ROADMAP.md)
+for where it is going and [docs/MODEL.md](docs/MODEL.md) for exactly what is modelled.
+
+## Install
+
+```bash
+pip install -e ".[dev]"
+```
+
+Needs Python 3.10+ and NumPy.
+
+## Run
+
+```bash
+# smoke run: 16 APs, 5 realizations, all four schemes (a few seconds)
+python -m agentic_wifi_sim run --aps 16 --realizations 5
+
+# the full NESXR 2026 sweep (2-16 APs, 500 realizations x 1000 steps)
+python -m agentic_wifi_sim run --legacy-txt
+
+# change any parameter
+python -m agentic_wifi_sim run --aps 8 --set traffic.xr_arrival_mbps=20 --set learning.fair_strategy=3
+```
+
+Each run writes to `runs/run_<timestamp>/`:
+
+- `config.json`, `manifest.json`: the full configuration, seed and code version
+- `<scheme>/results_APs{N}.npz`: per-AP time-averaged throughput, delay, QoE and rate
+  (plus per-step traces with `--traces`)
+- `<scheme>/summary_APs{N}.csv`: one row per realization (worst-user throughput,
+  delay and QoE, Jain's index, mean QoE)
+- `summary.csv`: one row per scheme and network size
+- with `--legacy-txt`: the NESXR `acc*`/`cdf*` text files, so existing plotting
+  scripts keep working (`cdf*` needs `--traces`)
+
+From Python:
+
+```python
+from agentic_wifi_sim import SimConfig, run_scheme
+from agentic_wifi_sim.metrics import overall_summary
+
+cfg = SimConfig(num_aps=16, num_realizations=20)
+res = run_scheme("frl", cfg)
+print(overall_summary(res))
+```
+
+## Layout
+
+```
+src/agentic_wifi_sim/
+  config.py     all parameters, with units in the names (one config for all schemes)
+  topology.py   AP/STA placement, path loss, neighbour graph
+  phy.py        multi-link Shannon-rate abstraction, action set
+  traffic.py    XR/background queues, delay proxy, QoE
+  schemes.py    Fixed, Random, RL, FRL behind one select/learn interface
+  runner.py     realization loop
+  metrics.py    worst-user, fairness and summary metrics
+  io.py         run directories, config snapshots, NESXR-compatible output
+  cli.py        command line
+tests/          unit tests, CLI smoke test, NESXR 2026 regression
+```
+
+## Tests
+
+```bash
+pytest            # everything, about 15 s
+pytest -m "not slow"
+```
+
+## Modelling limits
+
+This is a system-level abstraction, not an IEEE 802.11 MAC/PHY simulator. Rates
+come from Shannon capacity with overlap-weighted interference. XR delay is a queue
+backlog proxy, not a measured packet delay. There is one STA per AP. See
+[docs/MODEL.md](docs/MODEL.md).
+
+## Funding
+
+Developed as part of research funded by the European Union's Horizon 2020 research
+and innovation programme under the Marie Skłodowska-Curie grant agreement No 945380.

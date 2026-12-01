@@ -1,0 +1,91 @@
+"""Command line entry point.
+
+Examples::
+
+    # quick smoke run: 16 APs, 5 realizations, all schemes
+    python -m agentic_wifi_sim run --aps 16 --realizations 5
+
+    # full NESXR 2026 sweep with NESXR-compatible text files
+    python -m agentic_wifi_sim run --aps 2 4 8 12 16 --legacy-txt --traces
+
+    # override any config value
+    python -m agentic_wifi_sim run --set traffic.xr_arrival_mbps=20 --set learning.fair_strategy=3
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+from datetime import datetime
+from pathlib import Path
+
+from .config import NESXR26_AP_COUNTS, SimConfig
+from .io import save_result, write_legacy, write_manifest, write_overall_summary
+from .runner import run_scheme
+from .schemes import SCHEMES
+
+
+def _parse_value(text: str):
+    try:
+        return json.loads(text)
+    except json.JSONDecodeError:
+        return text
+
+
+def build_parser() -> argparse.ArgumentParser:
+    p = argparse.ArgumentParser(prog="agentic_wifi_sim")
+    sub = p.add_subparsers(dest="cmd", required=True)
+    r = sub.add_parser("run", help="run one or more schemes")
+    r.add_argument("--schemes", nargs="+", default=list(SCHEMES), choices=list(SCHEMES))
+    r.add_argument("--aps", nargs="+", type=int, default=list(NESXR26_AP_COUNTS))
+    r.add_argument("--realizations", type=int, default=None)
+    r.add_argument("--steps", type=int, default=None)
+    r.add_argument("--seed", type=int, default=None)
+    r.add_argument("--config", type=Path, default=None, help="JSON config to start from")
+    r.add_argument("--set", action="append", default=[], metavar="KEY=VALUE",
+                   help="override a config field, e.g. traffic.xr_arrival_mbps=20")
+    r.add_argument("--out", type=Path, default=None, help="output directory (default runs/<timestamp>)")
+    r.add_argument("--traces", action="store_true", help="keep per-step traces (large)")
+    r.add_argument("--legacy-txt", action="store_true", help="also write NESXR acc*/cdf* text files")
+    return p
+
+
+def cmd_run(args: argparse.Namespace) -> Path:
+    cfg = SimConfig.load_json(args.config) if args.config else SimConfig()
+    overrides = {}
+    for item in args.set:
+        key, _, value = item.partition("=")
+        overrides[key] = _parse_value(value)
+    for key, val in (("num_realizations", args.realizations), ("num_steps", args.steps), ("seed", args.seed)):
+        if val is not None:
+            overrides[key] = val
+    if overrides:
+        cfg = cfg.with_overrides(**overrides)
+
+    out = args.out or Path("runs") / datetime.now().strftime("run_%Y%m%d_%H%M%S")
+    write_manifest(out, cfg, args.schemes, args.aps)
+    rows = []
+    for n in args.aps:
+        cfg_n = cfg.with_overrides(num_aps=n)
+        for name in args.schemes:
+            print(f"[{n} APs] {name}: {cfg_n.num_realizations} realizations x {cfg_n.num_steps} steps", flush=True)
+            res = run_scheme(name, cfg_n, keep_traces=args.traces, progress=True)
+            row = save_result(out, res)
+            if args.legacy_txt:
+                write_legacy(out, res)
+            print(f"  mean QoE {row['mean_qoe']:.3f}, worst-user QoE {row['mean_worst_qoe']:.3f}, "
+                  f"mean XR delay {row['mean_xr_delay_ms']:.1f} ms ({row['wall_time_s']:.1f} s)", flush=True)
+            rows.append(row)
+    write_overall_summary(out, rows)
+    print(f"Results in {out}")
+    return out
+
+
+def main(argv: list[str] | None = None) -> None:
+    args = build_parser().parse_args(argv)
+    if args.cmd == "run":
+        cmd_run(args)
+
+
+if __name__ == "__main__":
+    main()
