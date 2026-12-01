@@ -63,6 +63,109 @@ class TrafficConfig:
 
 
 @dataclass(frozen=True)
+class ClassConfig:
+    """One application traffic class in the multi-class traffic model.
+
+    Arrival processes (bits are generated per AP, per step):
+
+    * ``constant``: ``rate_mbps`` every step.
+    * ``poisson``: Poisson(``rate_per_s`` * dt) messages of ``message_bits`` each.
+    * ``periodic``: one ``message_bits`` update every ``period_s`` (random phase
+      per AP), plus event-triggered updates of ``event_bits`` at
+      ``event_rate_per_s`` (Poisson).
+    * ``onoff``: two-state Markov source with mean ON/OFF durations
+      ``mean_on_s``/``mean_off_s``; long-run mean rate ``rate_mbps``.
+
+    QoE kinds (per-step score in [0, 1]):
+
+    * ``xr``: ``w_thr * min(thr / target_thr, 1) + w_delay * delay_score``
+    * ``freshness``: age-of-information score against ``target_aoi_s``
+    * ``deadline``: head-of-line delay score against ``deadline_s``
+    * ``throughput``: ``min(thr / target_thr, 1)``
+    * ``none``: not part of QoE (e.g. learning/control overhead)
+
+    where ``score(x, target) = 1`` if ``x <= target`` else ``exp(-(x - target)/target)``.
+    """
+
+    name: str
+    arrival: str = "constant"
+    rate_mbps: float = 0.0
+    rate_per_s: float = 0.0
+    message_bits: float = 0.0
+    period_s: float = 0.0
+    event_rate_per_s: float = 0.0
+    event_bits: float = 0.0
+    mean_on_s: float = 0.0
+    mean_off_s: float = 0.0
+    capacity_share: float = 0.0  # guaranteed fraction of the AP rate
+    priority: int = 0  # lower is served first when spare capacity is shared
+    deadline_s: float = 0.0  # 0 means no deadline
+    drop_expired: bool = False  # drop bits whose deadline has passed
+    qoe: str = "none"
+    qoe_weight: float = 0.0  # weight in the AP's combined QoE
+    target_throughput_mbps: float = 0.0
+    target_delay_s: float = 0.0
+    target_aoi_s: float = 0.0
+    qoe_throughput_weight: float = 0.6
+    qoe_delay_weight: float = 0.4
+    delay_metric: str = "hol"  # "hol" (head-of-line age) or "proxy" (backlog/rate, NESXR)
+    delay_cap_s: float = 1.0
+    is_overhead: bool = False  # learning/control traffic, reported separately
+
+    def __post_init__(self) -> None:
+        if self.arrival not in ("constant", "poisson", "periodic", "onoff"):
+            raise ValueError(f"{self.name}: unknown arrival {self.arrival!r}")
+        if self.qoe not in ("xr", "freshness", "deadline", "throughput", "none"):
+            raise ValueError(f"{self.name}: unknown qoe {self.qoe!r}")
+        if self.delay_metric not in ("hol", "proxy"):
+            raise ValueError(f"{self.name}: unknown delay_metric {self.delay_metric!r}")
+        if self.arrival == "periodic" and self.period_s <= 0 and self.event_rate_per_s <= 0:
+            raise ValueError(f"{self.name}: periodic class needs period_s or event_rate_per_s")
+        if self.arrival == "onoff" and (self.mean_on_s <= 0 or self.mean_off_s <= 0):
+            raise ValueError(f"{self.name}: onoff class needs mean_on_s and mean_off_s")
+        if self.qoe == "freshness" and self.target_aoi_s <= 0:
+            raise ValueError(f"{self.name}: freshness QoE needs target_aoi_s")
+        if self.qoe == "deadline" and self.deadline_s <= 0:
+            raise ValueError(f"{self.name}: deadline QoE needs deadline_s")
+        if self.qoe in ("xr", "throughput") and self.target_throughput_mbps <= 0:
+            raise ValueError(f"{self.name}: {self.qoe} QoE needs target_throughput_mbps")
+        if self.qoe == "xr" and self.target_delay_s <= 0:
+            raise ValueError(f"{self.name}: xr QoE needs target_delay_s")
+        if self.capacity_share < 0 or self.qoe_weight < 0:
+            raise ValueError(f"{self.name}: shares and weights must be non-negative")
+
+    def mean_rate_mbps(self) -> float:
+        """Long-run offered load of this class."""
+        if self.arrival in ("constant", "onoff"):
+            return self.rate_mbps
+        if self.arrival == "poisson":
+            return self.rate_per_s * self.message_bits / 1e6
+        periodic = self.message_bits / self.period_s if self.period_s > 0 else 0.0
+        return (periodic + self.event_rate_per_s * self.event_bits) / 1e6
+
+
+@dataclass(frozen=True)
+class MultiClassConfig:
+    """Classes and scheduler for ``traffic_model = "multiclass"``.
+
+    Scheduler: every class first gets up to ``capacity_share`` of the AP rate.
+    With ``work_conserving`` capacity a class leaves unused is then offered to
+    backlogged classes in ``priority`` order. Without it (the NESXR behaviour)
+    unused capacity is wasted.
+    """
+
+    classes: tuple[ClassConfig, ...] = ()
+    work_conserving: bool = True
+
+    def __post_init__(self) -> None:
+        names = [c.name for c in self.classes]
+        if len(set(names)) != len(names):
+            raise ValueError("class names must be unique")
+        if sum(c.capacity_share for c in self.classes) > 1.0 + 1e-9:
+            raise ValueError("class capacity shares must sum to <= 1")
+
+
+@dataclass(frozen=True)
 class LearningConfig:
     """Settings shared by the learning schemes (RL and FRL)."""
 
@@ -79,6 +182,10 @@ class SimConfig:
     radio: RadioConfig = field(default_factory=RadioConfig)
     traffic: TrafficConfig = field(default_factory=TrafficConfig)
     learning: LearningConfig = field(default_factory=LearningConfig)
+    # "nesxr": the XR + background model of the NESXR 2026 paper (``traffic``).
+    # "multiclass": the classes in ``multiclass`` (``traffic.step_duration_s`` is still the step).
+    traffic_model: str = "nesxr"
+    multiclass: MultiClassConfig = field(default_factory=MultiClassConfig)
 
     def __post_init__(self) -> None:
         if self.num_aps < 1:
@@ -96,6 +203,10 @@ class SimConfig:
             raise ValueError("xr_capacity_share + bg_capacity_share must be <= 1")
         if t.step_duration_s <= 0:
             raise ValueError("step_duration_s must be positive")
+        if self.traffic_model not in ("nesxr", "multiclass"):
+            raise ValueError(f"unknown traffic_model {self.traffic_model!r}")
+        if self.traffic_model == "multiclass" and not self.multiclass.classes:
+            raise ValueError("multiclass traffic needs at least one class")
 
     # ---- helpers -------------------------------------------------------
     def with_overrides(self, **kwargs: Any) -> "SimConfig":
@@ -127,11 +238,14 @@ class SimConfig:
         if "fair_strategy" in learning_d:
             learning_d["fair_strategy"] = FairStrategy(learning_d["fair_strategy"])
         learning = LearningConfig(**learning_d)
+        mc_d = dict(data.pop("multiclass", {}))
+        mc_d["classes"] = tuple(ClassConfig(**c) for c in mc_d.get("classes", ()))
+        multiclass = MultiClassConfig(**mc_d)
         known = {f.name for f in fields(cls)}
         unknown = set(data) - known
         if unknown:
             raise ValueError(f"unknown config keys: {sorted(unknown)}")
-        return cls(radio=radio, traffic=traffic, learning=learning, **data)
+        return cls(radio=radio, traffic=traffic, learning=learning, multiclass=multiclass, **data)
 
     def save_json(self, path: str | Path) -> None:
         Path(path).write_text(json.dumps(self.to_dict(), indent=2) + "\n")
@@ -168,5 +282,81 @@ def nesxr26_frl_log_config(**overrides: Any) -> SimConfig:
             "traffic.bg_arrival_mbps": 0.0,
             "traffic.xr_target_throughput_mbps": 10.0,
         }
+    )
+    return base.with_overrides(**overrides) if overrides else base
+
+
+# ---- multi-class presets ------------------------------------------------------
+#
+# PLACEHOLDER PROFILES. These numbers are illustrative starting points chosen to
+# exercise the model, not measurements. Replace them with measured or published
+# traces before drawing conclusions about digital-twin or AI traffic.
+
+XR_CLASS = ClassConfig(
+    name="xr", arrival="constant", rate_mbps=30.0,
+    capacity_share=0.5, priority=1,
+    qoe="xr", qoe_weight=0.4, target_throughput_mbps=25.0, target_delay_s=0.020,
+)
+DIGITAL_TWIN_CLASS = ClassConfig(
+    name="dt", arrival="periodic", message_bits=40e3, period_s=0.05,
+    event_rate_per_s=2.0, event_bits=400e3,
+    capacity_share=0.1, priority=0, deadline_s=0.05, drop_expired=False,
+    qoe="freshness", qoe_weight=0.3, target_aoi_s=0.1,
+)
+AI_CLASS = ClassConfig(
+    name="ai", arrival="poisson", rate_per_s=5.0, message_bits=2e6,
+    capacity_share=0.2, priority=2, deadline_s=0.1,
+    qoe="deadline", qoe_weight=0.3,
+)
+BACKGROUND_CLASS = ClassConfig(
+    name="bg", arrival="constant", rate_mbps=10.0,
+    capacity_share=0.2, priority=3,
+    qoe="none",
+)
+
+
+def multiclass_config(**overrides: Any) -> SimConfig:
+    """XR + digital twin + AI service + background, work-conserving scheduler.
+
+    Uses the PLACEHOLDER profiles above; see docs/TRAFFIC.md.
+    """
+    base = SimConfig(
+        traffic_model="multiclass",
+        multiclass=MultiClassConfig(
+            classes=(XR_CLASS, DIGITAL_TWIN_CLASS, AI_CLASS, BACKGROUND_CLASS),
+            work_conserving=True,
+        ),
+    )
+    return base.with_overrides(**overrides) if overrides else base
+
+
+def nesxr_as_multiclass_config(**overrides: Any) -> SimConfig:
+    """The NESXR 2026 XR + background model expressed as two classes.
+
+    Gives the same XR throughput and QoE as ``traffic_model="nesxr"``; used to
+    check the multi-class engine against the published model.
+    """
+    t = TrafficConfig()
+    base = SimConfig(
+        traffic_model="multiclass",
+        multiclass=MultiClassConfig(
+            classes=(
+                ClassConfig(
+                    name="xr", arrival="constant", rate_mbps=t.xr_arrival_mbps,
+                    capacity_share=t.xr_capacity_share, priority=0,
+                    qoe="xr", qoe_weight=1.0,
+                    target_throughput_mbps=t.xr_target_throughput_mbps,
+                    target_delay_s=t.xr_target_delay_s,
+                    qoe_throughput_weight=t.qoe_throughput_weight,
+                    qoe_delay_weight=t.qoe_delay_weight,
+                    delay_metric="proxy", delay_cap_s=t.xr_delay_cap_s,
+                ),
+                ClassConfig(
+                    name="bg", arrival="constant", rate_mbps=t.bg_arrival_mbps,
+                    capacity_share=t.bg_capacity_share, priority=1, qoe="none",
+                ),
+            ),
+            work_conserving=False,
+        ),
     )
     return base.with_overrides(**overrides) if overrides else base

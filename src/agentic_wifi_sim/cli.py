@@ -10,6 +10,9 @@ Examples::
 
     # override any config value
     python -m agentic_wifi_sim run --set traffic.xr_arrival_mbps=20 --set learning.fair_strategy=3
+
+    # multi-class traffic (XR, digital twin, AI service, background)
+    python -m agentic_wifi_sim run --preset multiclass --aps 16 --realizations 20
 """
 
 from __future__ import annotations
@@ -19,10 +22,12 @@ import json
 from datetime import datetime
 from pathlib import Path
 
-from .config import NESXR26_AP_COUNTS, SimConfig
+from .config import NESXR26_AP_COUNTS, SimConfig, multiclass_config, nesxr26_config
 from .io import save_result, write_legacy, write_manifest, write_overall_summary
 from .runner import run_scheme
 from .schemes import SCHEMES
+
+PRESETS = {"nesxr26": nesxr26_config, "multiclass": multiclass_config}
 
 
 def _parse_value(text: str):
@@ -41,6 +46,8 @@ def build_parser() -> argparse.ArgumentParser:
     r.add_argument("--realizations", type=int, default=None)
     r.add_argument("--steps", type=int, default=None)
     r.add_argument("--seed", type=int, default=None)
+    r.add_argument("--preset", choices=list(PRESETS), default="nesxr26",
+                   help="starting configuration (ignored when --config is given)")
     r.add_argument("--config", type=Path, default=None, help="JSON config to start from")
     r.add_argument("--set", action="append", default=[], metavar="KEY=VALUE",
                    help="override a config field, e.g. traffic.xr_arrival_mbps=20")
@@ -51,7 +58,7 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def cmd_run(args: argparse.Namespace) -> Path:
-    cfg = SimConfig.load_json(args.config) if args.config else SimConfig()
+    cfg = SimConfig.load_json(args.config) if args.config else PRESETS[args.preset]()
     overrides = {}
     for item in args.set:
         key, _, value = item.partition("=")

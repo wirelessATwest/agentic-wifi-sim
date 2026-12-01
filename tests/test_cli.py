@@ -23,3 +23,13 @@ def test_cli_smoke_run(tmp_path):
     cdf = np.loadtxt(out / "frl" / "cdfMiniMaxFrlMLOdataSetAPs4.txt")
     assert cdf.shape == (20, 8)
     assert (out / "fixed" / "accfixedMLOdataSetAPs4.txt").exists()
+
+
+def test_cli_multiclass_preset(tmp_path):
+    out = tmp_path / "mc"
+    main(["run", "--preset", "multiclass", "--aps", "4", "--realizations", "1", "--steps", "30",
+          "--schemes", "fixed", "frl", "--out", str(out)])
+    cfg = json.loads((out / "config.json").read_text())
+    assert cfg["traffic_model"] == "multiclass"
+    header = (out / "summary.csv").read_text().splitlines()[0]
+    assert "mean_dt_aoi_ms" in header and "mean_ai_deadline_miss_ratio" in header

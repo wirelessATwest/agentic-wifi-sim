@@ -28,7 +28,7 @@ import numpy as np
 from . import __version__
 from .config import FairStrategy, SimConfig
 from .metrics import overall_summary, per_realization_summary
-from .runner import METRICS, RunResult
+from .runner import RunResult
 
 
 def _git_commit() -> str | None:
@@ -64,9 +64,9 @@ def save_result(out_dir: Path, res: RunResult) -> dict[str, float]:
     n = res.config.num_aps
     d = out_dir / res.scheme
     d.mkdir(parents=True, exist_ok=True)
-    arrays = {f"mean_{m}": res.per_ap_mean[m] for m in METRICS}
+    arrays = {f"mean_{m}": v for m, v in res.per_ap_mean.items()}
     if res.traces is not None:
-        arrays.update({f"trace_{m}": res.traces[m] for m in METRICS})
+        arrays.update({f"trace_{m}": v for m, v in res.traces.items()})
     np.savez_compressed(d / f"results_APs{n}.npz", realizations=np.array(res.realizations), **arrays)
     rows = per_realization_summary(res)
     with open(d / f"summary_APs{n}.csv", "w", newline="") as f:
@@ -79,8 +79,9 @@ def save_result(out_dir: Path, res: RunResult) -> dict[str, float]:
 def write_overall_summary(out_dir: Path, rows: list[dict[str, float]]) -> None:
     if not rows:
         return
+    fieldnames = list(dict.fromkeys(k for row in rows for k in row))
     with open(out_dir / "summary.csv", "w", newline="") as f:
-        w = csv.DictWriter(f, fieldnames=list(rows[0]))
+        w = csv.DictWriter(f, fieldnames=fieldnames)
         w.writeheader()
         w.writerows(rows)
 

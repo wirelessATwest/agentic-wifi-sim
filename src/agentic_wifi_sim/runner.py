@@ -20,7 +20,7 @@ from .config import SimConfig
 from .phy import PhyModel
 from .schemes import Observation, make_scheme
 from .topology import generate_layouts, topology_for
-from .traffic import XrQueueModel
+from .multiclass import make_traffic_model
 
 METRICS = ("rate_mbps", "xr_throughput_mbps", "xr_delay_ms", "qoe")
 
@@ -29,7 +29,9 @@ METRICS = ("rate_mbps", "xr_throughput_mbps", "xr_delay_ms", "qoe")
 class RunResult:
     scheme: str
     config: SimConfig
-    # time-averaged per-AP values, shape (realizations, N) per metric
+    # time-averaged per-AP values, shape (realizations, N) per metric. Besides
+    # METRICS this holds any per-class series of the traffic model, and its
+    # end-of-realization statistics under "final_<name>".
     per_ap_mean: dict[str, np.ndarray]
     # optional per-step traces, shape (realizations, steps, N) per metric
     traces: dict[str, np.ndarray] | None = None
@@ -42,7 +44,7 @@ def run_realization(scheme, cfg: SimConfig, layouts: np.ndarray, r: int):
     """Simulate one realization; returns (series dict of (T, N) arrays, queue model)."""
     topo = topology_for(cfg, layouts, r)
     phy = PhyModel(topo, cfg.radio)
-    queues = XrQueueModel(cfg.num_aps, cfg.traffic)
+    queues = make_traffic_model(cfg, r)
     scheme.reset(r, topo.neighbour_mask(cfg.radio.neighbour_rssi_threshold_dbm))
 
     T, N = cfg.num_steps, cfg.num_aps
@@ -59,8 +61,13 @@ def run_realization(scheme, cfg: SimConfig, layouts: np.ndarray, r: int):
                 xr_throughput_bps=q.xr_throughput_bps,
                 xr_delay_s=q.xr_delay_s,
                 qoe=q.qoe,
+                extra=q.extra,
             ),
         )
+        for key, val in q.extra.items():
+            if key not in series:
+                series[key] = np.zeros((T, N))
+            series[key][t - 1] = val
         series["rate_mbps"][t - 1] = p.rate_mbps
         series["xr_throughput_mbps"][t - 1] = q.xr_throughput_bps / 1e6
         series["xr_delay_ms"][t - 1] = q.xr_delay_s * 1000.0
@@ -80,16 +87,18 @@ def run_scheme(
     scheme = make_scheme(name, cfg)
     R, T, N = len(realizations), cfg.num_steps, cfg.num_aps
 
-    per_ap_mean = {m: np.zeros((R, N)) for m in METRICS}
-    traces = {m: np.zeros((R, T, N), dtype=np.float32) for m in METRICS} if keep_traces else None
+    per_ap_mean: dict[str, np.ndarray] = {}
+    traces: dict[str, np.ndarray] | None = {} if keep_traces else None
     worst_err = 0.0
     t0 = time.perf_counter()
     for k, r in enumerate(realizations):
         series, queues = run_realization(scheme, cfg, layouts, r)
-        for m in METRICS:
-            per_ap_mean[m][k] = series[m].mean(axis=0)
+        for m, s in series.items():
+            per_ap_mean.setdefault(m, np.zeros((R, N)))[k] = s.mean(axis=0)
             if traces is not None:
-                traces[m][k] = series[m]
+                traces.setdefault(m, np.zeros((R, T, N), dtype=np.float32))[k] = s
+        for m, v in queues.final_stats().items():
+            per_ap_mean.setdefault(f"final_{m}", np.zeros((R, N)))[k] = v
         worst_err = max(worst_err, queues.conservation_error_bits())
         if progress and (k + 1) % max(1, R // 10) == 0:
             print(f"  {name}: {k + 1}/{R} realizations", flush=True)

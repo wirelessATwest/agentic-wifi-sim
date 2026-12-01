@@ -29,12 +29,13 @@ experiments stay reproducible. The paper claim is tested by ablation:
 
 ## Steps
 
-1. **New repo and ported core** *(this PR)*. Clean package, one shared config with
+1. **New repo and ported core** *(done, PR #1)*. Clean package, one shared config with
    units, seeded runs, Fixed/Random/RL/FRL, tests, regression against the
    NESXR 2026 logs.
-2. **Traffic-aware environment.** XR, digital-twin, AI-service and background traffic plus
-   FL-overhead classes; per-class queues with conservation checks; per-class QoE;
-   AoI for digital-twin updates; deadline misses; fairness metrics.
+2. **Traffic-aware environment** *(PR #2, see [TRAFFIC.md](TRAFFIC.md))*. XR, digital-twin, AI-service and background traffic;
+   per-class queues with conservation checks; per-class QoE;
+   AoI for digital-twin updates; deadline misses; fairness metrics. (FL overhead
+   traffic moves to step 3, tied to real aggregation rounds.)
 3. **Layers 1 and 2.** AP-agent interface; neighbour message bus with privacy
    policy and audit log; real federated aggregation of model parameters; rule-based L3.
 4. **LLM orchestrator and evaluation.** L3 LLM through validated tool calls, with
