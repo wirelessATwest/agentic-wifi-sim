@@ -10,13 +10,13 @@ Each step of duration ``dt``:
 5. QoE = alpha * min(thr / thr_target, 1) + beta * delay_score, where
    delay_score is 1 when delay <= target and exp(-(delay - target)/target) after.
 
-This is the NESXR 2026 model (``qoe.py``) vectorised over APs. Step 2 of the
-roadmap generalises it to several traffic classes.
+This is the NESXR 2026 model (``qoe.py``) vectorised over APs. The multi-class
+model in ``multiclass.py`` generalises it to several traffic classes.
 """
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 import numpy as np
 
@@ -28,6 +28,8 @@ class TrafficOutcome:
     xr_throughput_bps: np.ndarray  # (N,) XR bits served this step / dt
     xr_delay_s: np.ndarray  # (N,) backlog/service-rate proxy
     qoe: np.ndarray  # (N,) in [0, 1]
+    # further per-AP series, e.g. per-class throughput/delay/QoE/AoI
+    extra: dict[str, np.ndarray] = field(default_factory=dict)
 
 
 class XrQueueModel:
@@ -78,6 +80,9 @@ class XrQueueModel:
         lat_ok = np.where(delay <= d_star, 1.0, np.exp(-(delay - d_star) / d_star))
         qoe = c.qoe_throughput_weight * thr_ok + c.qoe_delay_weight * lat_ok
         return TrafficOutcome(xr_throughput_bps=xr_thr_bps, xr_delay_s=delay, qoe=qoe)
+
+    def final_stats(self) -> dict[str, np.ndarray]:
+        return {}
 
     def conservation_error_bits(self) -> float:
         """max |arrived - served - backlog| over APs and classes (should be ~0)."""

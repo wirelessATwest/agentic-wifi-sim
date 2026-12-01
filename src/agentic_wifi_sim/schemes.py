@@ -14,7 +14,7 @@ follow the NESXR code so Fixed, Random and RL reproduce its logs exactly.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 import numpy as np
 
@@ -31,6 +31,7 @@ class Observation:
     xr_throughput_bps: np.ndarray
     xr_delay_s: np.ndarray
     qoe: np.ndarray
+    extra: dict[str, np.ndarray] = field(default_factory=dict)  # per-class series
 
 
 class Scheme:

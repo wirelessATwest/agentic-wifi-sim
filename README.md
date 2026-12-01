@@ -7,7 +7,8 @@ a higher-level orchestrator.
 The first version is a clean port of the NESXR 2026 FeMLA simulation (Fixed,
 Random, RL and FRL multi-link aggregation with an XR QoE model). It reproduces
 the published Fixed, Random and RL results. See [docs/ROADMAP.md](docs/ROADMAP.md)
-for where it is going and [docs/MODEL.md](docs/MODEL.md) for exactly what is modelled.
+for where it is going, [docs/MODEL.md](docs/MODEL.md) for exactly what is modelled,
+and [docs/TRAFFIC.md](docs/TRAFFIC.md) for the multi-class traffic model.
 
 ## Install
 
@@ -25,6 +26,9 @@ python -m agentic_wifi_sim run --aps 16 --realizations 5
 
 # the full NESXR 2026 sweep (2-16 APs, 500 realizations x 1000 steps)
 python -m agentic_wifi_sim run --legacy-txt
+
+# multi-class traffic: XR, digital twin, AI service, background
+python -m agentic_wifi_sim run --preset multiclass --aps 16 --realizations 20
 
 # change any parameter
 python -m agentic_wifi_sim run --aps 8 --set traffic.xr_arrival_mbps=20 --set learning.fair_strategy=3
@@ -59,7 +63,8 @@ src/agentic_wifi_sim/
   config.py     all parameters, with units in the names (one config for all schemes)
   topology.py   AP/STA placement, path loss, neighbour graph
   phy.py        multi-link Shannon-rate abstraction, action set
-  traffic.py    XR/background queues, delay proxy, QoE
+  traffic.py    NESXR XR/background queues, delay proxy, QoE
+  multiclass.py multi-class arrivals, scheduler, FIFO queues, AoI, deadlines, per-class QoE
   schemes.py    Fixed, Random, RL, FRL behind one select/learn interface
   runner.py     realization loop
   metrics.py    worst-user, fairness and summary metrics
@@ -71,7 +76,7 @@ tests/          unit tests, CLI smoke test, NESXR 2026 regression
 ## Tests
 
 ```bash
-pytest            # everything, about 15 s
+pytest            # everything, about 20 s
 pytest -m "not slow"
 ```
 

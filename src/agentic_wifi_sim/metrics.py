@@ -16,6 +16,24 @@ def jain_index(x: np.ndarray) -> float:
     return float(np.sum(x) ** 2 / denom)
 
 
+def proportional_fairness(x: np.ndarray, floor: float = 1e-6) -> float:
+    """Mean of log(x), the proportional-fairness utility per user."""
+    return float(np.mean(np.log(np.maximum(np.asarray(x, dtype=float), floor))))
+
+
+QOE_OUTAGE_THRESHOLD = 0.5
+
+
+def _class_keys(res: RunResult) -> tuple[list[str], list[str]]:
+    """Per-class series (``<class>_qoe``, ``<class>_aoi_ms``) and end-of-run stats."""
+    series = sorted(k for k in res.per_ap_mean if not k.startswith("final_")
+                    and (k.endswith("_qoe") or k.endswith("_aoi_ms")))
+    finals = sorted(k for k in res.per_ap_mean if k.startswith("final_")
+                    and (k.endswith("_deadline_miss_ratio") or k.endswith("_delivered_mbps")
+                         or k.endswith("_mean_msg_delay_ms")))
+    return series, finals
+
+
 def per_realization_summary(res: RunResult) -> list[dict[str, float]]:
     """One row per realization, same columns as the NESXR summary CSVs."""
     thr = res.per_ap_mean["xr_throughput_mbps"]
@@ -35,6 +53,13 @@ def per_realization_summary(res: RunResult) -> list[dict[str, float]]:
                 "mean_rate_Mbps": float(rate[k].mean()),
             }
         )
+        series, finals = _class_keys(res)
+        for key in series:
+            v = res.per_ap_mean[key][k]
+            rows[-1][f"avg_{key}"] = float(v.mean())
+            rows[-1][f"worst_{key}"] = float(v.max() if key.endswith("_aoi_ms") else v.min())
+        for key in finals:
+            rows[-1][f"avg_{key[len('final_'):]}"] = float(np.nanmean(res.per_ap_mean[key][k]))
     return rows
 
 
@@ -43,6 +68,8 @@ def overall_summary(res: RunResult) -> dict[str, float]:
 
     Means average over APs, then realizations. Worst-user values take the
     worst AP per realization, then average (and 5th percentile) over realizations.
+    QoE outage probability is the share of (AP, realization) pairs whose
+    time-averaged QoE is below ``QOE_OUTAGE_THRESHOLD``.
     """
     m = res.per_ap_mean
     worst_qoe = m["qoe"].min(axis=1)
@@ -61,6 +88,28 @@ def overall_summary(res: RunResult) -> dict[str, float]:
         "mean_worst_thr_Mbps": float(worst_thr.mean()),
         "mean_worst_delay_ms": float(worst_dly.mean()),
         "mean_jain_thr": float(np.mean([jain_index(x) for x in m["xr_throughput_mbps"]])),
+        "mean_jain_qoe": float(np.mean([jain_index(x) for x in m["qoe"]])),
+        "mean_propfair_qoe": float(np.mean([proportional_fairness(x) for x in m["qoe"]])),
+        "qoe_outage_prob": float(np.mean(m["qoe"] < QOE_OUTAGE_THRESHOLD)),
+        **_class_summary(res),
         "max_conservation_error_bits": res.max_conservation_error_bits,
         "wall_time_s": res.wall_time_s,
     }
+
+
+def _class_summary(res: RunResult) -> dict[str, float]:
+    """Mean and worst-user values of each per-class metric (multi-class runs)."""
+    out: dict[str, float] = {}
+    series, finals = _class_keys(res)
+    for key in series:
+        v = res.per_ap_mean[key]
+        worst = v.max(axis=1) if key.endswith("_aoi_ms") else v.min(axis=1)
+        out[f"mean_{key}"] = float(v.mean())
+        out[f"mean_worst_{key}"] = float(worst.mean())
+    for key in finals:
+        name = key[len("final_"):]
+        v = res.per_ap_mean[key]
+        out[f"mean_{name}"] = float(np.nanmean(v))
+        if name.endswith("_deadline_miss_ratio"):
+            out[f"p95_{name}"] = float(np.nanpercentile(v, 95))
+    return out

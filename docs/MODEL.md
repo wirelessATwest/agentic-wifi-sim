@@ -32,6 +32,9 @@ the NESXR 2026 code it was ported from. Anything not listed here is not modelled
 
 ## Traffic and QoE (per AP, per 10 ms step)
 
+This section is the default NESXR model (`traffic_model = "nesxr"`). For XR,
+digital-twin, AI-service and background classes, see [TRAFFIC.md](TRAFFIC.md).
+
 | Parameter | Value | Config field |
 |---|---|---|
 | Step duration | 10 ms | `traffic.step_duration_s` |
