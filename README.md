@@ -17,7 +17,8 @@ for where it is going, [docs/MODEL.md](docs/MODEL.md) for exactly what is modell
 pip install -e ".[dev]"
 ```
 
-Needs Python 3.10+ and NumPy.
+Needs Python 3.10+ and NumPy. The LLM orchestrator also needs `pip install -e ".[llm]"`
+and Claude API credentials (see [docs/AGENTS.md](docs/AGENTS.md)).
 
 ## Run
 
@@ -72,6 +73,7 @@ src/agentic_wifi_sim/
   multiclass.py multi-class arrivals, scheduler, FIFO queues, AoI, deadlines, per-class QoE
   schemes.py    Fixed, Random, RL, FRL behind one select/learn interface
   agents.py     L1 contextual AP agents, FedAvg (cfl), rule-based L3 orchestrator (cfl_orch)
+  llm_orchestrator.py  L3 LLM orchestrator (cfl_llm): structured directives, validator, cache/replay
   coordination.py  L2 message bus: privacy policy, neighbour-only delivery, audit log
   runner.py     realization loop
   metrics.py    worst-user, fairness and summary metrics

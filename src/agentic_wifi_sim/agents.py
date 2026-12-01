@@ -11,8 +11,9 @@ Schemes registered here:
   its model with the sample-weighted average of its own and the received ones.
   This is parameter-based federated learning, unlike FeMLA (``frl``) which
   shares scalar metrics.
-* ``cfl_orch``: ``cfl`` with the rule-based layer-3 orchestrator. This is the
-  baseline the LLM orchestrator of step 4 will be compared against.
+* ``cfl_orch``: ``cfl`` with the rule-based layer-3 orchestrator, the baseline
+  for the LLM orchestrator.
+* ``cfl_llm``: ``cfl`` with the LLM orchestrator. Same directives, same validator.
 
 Agents only see their own observation row; anything shared goes through the
 message bus and is logged.
@@ -88,8 +89,12 @@ class ContextualRLScheme(Scheme):
         self.rounds = 0
         self._pending_overhead = np.zeros(self.n)
         self.neighbours = [np.flatnonzero(neighbour_mask[k]) for k in range(self.n)]
+        self.reward_mode = a.reward  # layer 3 may switch it
         if self.orchestrated:
-            self.orchestrator = RuleBasedOrchestrator(self.cfg, self)
+            self.orchestrator = self.make_orchestrator()
+
+    def make_orchestrator(self):
+        return RuleBasedOrchestrator(self.cfg, self)
 
     def epsilon(self, t: int) -> np.ndarray:
         base = max(1.0 / np.sqrt(float(max(t, 1))), self.cfg.agents.exploration_floor)
@@ -108,7 +113,7 @@ class ContextualRLScheme(Scheme):
         return self.links.copy()
 
     def reward(self, obs: Observation) -> np.ndarray:
-        if self.cfg.agents.reward == "local":
+        if self.reward_mode == "local":
             return obs.qoe
         # neighbour_min needs neighbours' QoE: exchanged as a qoe_summary message
         out = obs.qoe.copy()
@@ -177,12 +182,25 @@ class OrchestratedFederatedScheme(ContextualRLScheme):
     orchestrated = True
 
 
+class LLMOrchestratedScheme(ContextualRLScheme):
+    """``cfl`` with the LLM orchestrator (``llm_orchestrator.py``) at layer 3."""
+
+    name = "cfl_llm"
+    federated = True
+    orchestrated = True
+
+    def make_orchestrator(self):
+        from .llm_orchestrator import LLMOrchestrator
+
+        return LLMOrchestrator(self.cfg, self)
+
+
 # ---------------------------------------------------------------- layer 3
 
 @dataclass(frozen=True)
 class Directive:
     step: int
-    kind: str  # "set_fed_interval" | "boost_exploration"
+    kind: str  # "set_fed_interval" | "boost_exploration" | "set_reward"
     value: object
     reason: str
 
@@ -212,10 +230,50 @@ class DirectiveValidator:
             if len(aps) > max(1, self.n // 2):
                 return False, "may boost at most half of the APs at once"
             return True, ""
+        if d.kind == "set_reward":
+            if d.value not in ("local", "neighbour_min"):
+                return False, "reward must be 'local' or 'neighbour_min'"
+            if d.value == "neighbour_min" and "qoe_summary" not in a.allowed_messages:
+                return False, "privacy policy does not allow qoe_summary messages"
+            return True, ""
         return False, f"unknown directive {d.kind!r}"
 
 
-class RuleBasedOrchestrator:
+class Orchestrator:
+    """Applies validated directives to a scheme and keeps the decision log."""
+
+    def __init__(self, cfg: SimConfig, scheme: ContextualRLScheme) -> None:
+        self.cfg, self.scheme = cfg, scheme
+        self.validator = DirectiveValidator(cfg, scheme.n)
+        self.applied: list[Directive] = []
+        self.rejected: list[tuple[Directive, str]] = []
+
+    def observe(self, t: int, obs: Observation) -> None:  # pragma: no cover - interface
+        raise NotImplementedError
+
+    def apply(self, d: Directive) -> bool:
+        ok, why = self.validator.validate(d)
+        if not ok:
+            self.rejected.append((d, why))
+            return False
+        if d.kind == "set_fed_interval":
+            self.scheme.fed_interval = int(d.value)
+        elif d.kind == "boost_exploration":
+            self.scheme.eps_boost[[int(i) for i in d.value]] = self.cfg.agents.exploration_boost_steps
+        elif d.kind == "set_reward":
+            self.scheme.reward_mode = str(d.value)
+        self.applied.append(d)
+        return True
+
+    def audit(self) -> dict[str, float]:
+        return {
+            "directives_applied": float(len(self.applied)),
+            "directives_rejected": float(len(self.rejected)),
+            "final_fed_interval": float(self.scheme.fed_interval),
+        }
+
+
+class RuleBasedOrchestrator(Orchestrator):
     """Layer 3 baseline: every ``orchestrator_interval_steps`` it looks at
     network-level summaries and
 
@@ -227,12 +285,9 @@ class RuleBasedOrchestrator:
     """
 
     def __init__(self, cfg: SimConfig, scheme: ContextualRLScheme) -> None:
-        self.cfg, self.scheme = cfg, scheme
-        self.validator = DirectiveValidator(cfg, scheme.n)
+        super().__init__(cfg, scheme)
         self.window: list[np.ndarray] = []
         self.prev_worst: float | None = None
-        self.applied: list[Directive] = []
-        self.rejected: list[tuple[Directive, str]] = []
 
     def observe(self, t: int, obs: Observation) -> None:
         a = self.cfg.agents
@@ -259,28 +314,10 @@ class RuleBasedOrchestrator:
         for d in directives:
             self.apply(d)
 
-    def apply(self, d: Directive) -> bool:
-        ok, why = self.validator.validate(d)
-        if not ok:
-            self.rejected.append((d, why))
-            return False
-        if d.kind == "set_fed_interval":
-            self.scheme.fed_interval = int(d.value)
-        elif d.kind == "boost_exploration":
-            self.scheme.eps_boost[list(d.value)] = self.cfg.agents.exploration_boost_steps
-        self.applied.append(d)
-        return True
-
-    def audit(self) -> dict[str, float]:
-        return {
-            "directives_applied": float(len(self.applied)),
-            "directives_rejected": float(len(self.rejected)),
-            "final_fed_interval": float(self.scheme.fed_interval),
-        }
-
 
 SCHEMES.update({
     "crl": ContextualRLScheme,
     "cfl": FederatedContextualScheme,
     "cfl_orch": OrchestratedFederatedScheme,
+    "cfl_llm": LLMOrchestratedScheme,
 })
