@@ -38,8 +38,9 @@ experiments stay reproducible. The paper claim is tested by ablation:
    traffic moves to step 3, tied to real aggregation rounds.)
 3. **Layers 1 and 2** *(done, PR #3, see [AGENTS.md](AGENTS.md))*. AP-agent interface; neighbour message bus with privacy
    policy and audit log; real federated aggregation of model parameters; rule-based L3.
-4. **LLM orchestrator and evaluation** *(orchestrator: PR #4, see [AGENTS.md](AGENTS.md); sweeps and figures next)*. L3 LLM through validated tool calls, with
-   cache/replay; ablation sweeps; paper figures.
+4. **LLM orchestrator and evaluation** *(orchestrator: PR #4, see [AGENTS.md](AGENTS.md); sweeps and figures without the LLM: PR #5, `experiments/`)*. L3 LLM through validated tool calls, with
+   cache/replay; ablation sweeps; paper figures. The LLM arm of the ablation
+   runs later, once an API key is set up (likely on a local machine).
 
 Later: privacy mechanisms (secure aggregation, differential privacy) as separately
 testable features, multiple STAs per AP, and a richer MAC model.

@@ -57,6 +57,19 @@ def build_parser() -> argparse.ArgumentParser:
     r.add_argument("--out", type=Path, default=None, help="output directory (default runs/<timestamp>)")
     r.add_argument("--traces", action="store_true", help="keep per-step traces (large)")
     r.add_argument("--legacy-txt", action="store_true", help="also write NESXR acc*/cdf* text files")
+
+    s = sub.add_parser("sweep", help="run an experiment file in parallel (see experiments/)")
+    s.add_argument("experiment", type=Path)
+    s.add_argument("--out", type=Path, default=None, help="output directory (default runs/<name>_<timestamp>)")
+    s.add_argument("--workers", type=int, default=None, help="processes (default: all cores)")
+    s.add_argument("--chunk", type=int, default=25, help="realizations per job")
+    s.add_argument("--realizations", type=int, default=None, help="override, e.g. for a quick check")
+    s.add_argument("--steps", type=int, default=None)
+    s.add_argument("--no-figures", action="store_true")
+
+    f = sub.add_parser("figures", help="draw the paper figures from a sweep directory")
+    f.add_argument("run_dir", type=Path)
+    f.add_argument("--out", type=Path, default=None, help="default <run_dir>/figures")
     return p
 
 
@@ -94,10 +107,32 @@ def cmd_run(args: argparse.Namespace) -> Path:
     return out
 
 
+def cmd_sweep(args: argparse.Namespace) -> Path:
+    from .sweep import Experiment, run_experiment
+
+    exp = Experiment.load(args.experiment)
+    extra = {k: v for k, v in (("num_realizations", args.realizations), ("num_steps", args.steps)) if v is not None}
+    if extra:
+        exp.overrides = {**exp.overrides, **extra}
+    out = args.out or Path("runs") / f"{exp.name}_{datetime.now():%Y%m%d_%H%M%S}"
+    run_experiment(exp, out, workers=args.workers, chunk=args.chunk)
+    if not args.no_figures:
+        from .figures import make_figures
+
+        make_figures(out)
+    return out
+
+
 def main(argv: list[str] | None = None) -> None:
     args = build_parser().parse_args(argv)
     if args.cmd == "run":
         cmd_run(args)
+    elif args.cmd == "sweep":
+        cmd_sweep(args)
+    elif args.cmd == "figures":
+        from .figures import make_figures
+
+        make_figures(args.run_dir, args.out)
 
 
 if __name__ == "__main__":
