@@ -118,9 +118,10 @@ def test_llm_and_rule_based_share_layers_1_and_2(fake):
     )
 
 
-def _q(kind, aps=(), class_name="", share=0.0, weight=1.0, text_value=""):
+def _q(kind, aps=(), class_name="", share=0.0, weight=1.0, text_value="", priority=(), class_values=()):
     return {"kind": kind, "int_value": 0, "aps": list(aps), "text_value": text_value,
-            "class_name": class_name, "share": share, "weight": weight, "reason": "r"}
+            "class_name": class_name, "share": share, "weight": weight, "priority": list(priority),
+            "class_values": [{"class_name": c, "value": v} for c, v in class_values], "reason": "r"}
 
 
 def test_ccrl_llm_uses_qos_levers_through_the_validator(fake):
@@ -135,7 +136,7 @@ def test_ccrl_llm_uses_qos_levers_through_the_validator(fake):
     assert "set_class_share" in kinds and "set_fed_interval" not in kinds
     report = json.loads(req["messages"][0]["content"].split("Network report (JSON):\n", 1)[1])
     assert "best_effort_shares" in report and len(report["priority_weights"]) == 4
-    n_calls = cfg.num_steps // cfg.agents.orchestrator_interval_steps
+    n_calls = cfg.num_steps // cfg.agents.orchestrator_interval_steps + 1  # + the first policy at step 1
     assert res.audit["directives_applied"][0] == 2 * n_calls
     assert res.audit["directives_rejected"][0] == 2 * n_calls
     # the second report shows the throttled share and the raised priority

@@ -80,15 +80,25 @@ layers 1 and 2 behave:
   they reconsider their link policy. At most half of the APs at once.
 - set_reward (text_value "local" or "neighbour_min"): whether each AP learns
   from its own QoE or from the worst QoE in its interference neighbourhood.
+- set_class_policy (aps, priority, class_values): the traffic policy of the
+  listed APs. class_values sets each named class's guaranteed capacity share
+  (classes not named go back to their default share); priority lists classes in
+  the order spare capacity is handed out (classes not listed follow in their
+  default order; an empty list restores the default order). Shares must add up
+  to at most 1, and every class with a QoE keeps at least the stated minimum.
+- set_reward_weights (class_values): the per-class weights (0 to 1) of the QoE
+  that layer-1 agents learn from, at every AP. Classes not named weigh 0.
 
 Directives outside the stated bounds are rejected. Issue no directive when the
 network is fine: every change has a cost. Base each decision on the report and
 the operator intent, and explain it briefly in `analysis`, including any
-anomaly you notice and its likely cause.
+anomaly you notice and its likely cause. The operator intent can change during
+the run; the report says when it did.
 """
 
 FEDERATED_KINDS = ["set_fed_interval", "boost_exploration", "set_reward"]
-QOS_KINDS = ["set_class_share", "set_priority", "boost_exploration", "set_reward"]
+QOS_KINDS = ["set_class_share", "set_priority", "boost_exploration", "set_reward",
+             "set_class_policy", "set_reward_weights"]
 
 
 def response_schema(kinds: list[str]) -> dict[str, Any]:
@@ -113,9 +123,20 @@ def response_schema(kinds: list[str]) -> dict[str, Any]:
                         "class_name": {"type": "string"},
                         "share": {"type": "number"},
                         "weight": {"type": "number"},
+                        "priority": {"type": "array", "items": {"type": "string"}},
+                        "class_values": {
+                            "type": "array",
+                            "items": {
+                                "type": "object",
+                                "properties": {"class_name": {"type": "string"}, "value": {"type": "number"}},
+                                "required": ["class_name", "value"],
+                                "additionalProperties": False,
+                            },
+                        },
                         "reason": {"type": "string"},
                     },
-                    "required": ["kind", "int_value", "aps", "text_value", "class_name", "share", "weight", "reason"],
+                    "required": ["kind", "int_value", "aps", "text_value", "class_name", "share", "weight",
+                                 "priority", "class_values", "reason"],
                     "additionalProperties": False,
                 },
             },
@@ -206,6 +227,23 @@ class LLMOrchestrator(Orchestrator):
         self.failures = 0
         self.cache = _cache_for(a.llm_cache_path)
         self.complete = COMPLETE_FN or anthropic_complete
+        self.intent = a.intent
+        self.intent_changed_at: int | None = None
+        # with the QoS levers the LLM sets the first policy at step 1, as the rule table does
+        self._intent_pending = self.qos
+        self._served0 = self._arrived0 = None
+
+    def set_intent(self, intent: str) -> None:
+        if intent != self.intent:
+            self.intent, self._intent_pending = intent, True
+
+    def intent_text(self) -> str:
+        """The operator intent the LLM is given: the intent's text, else the free-form one."""
+        from .config import INTENTS
+
+        if self.cfg.agents.intent != "balanced" or self.intent_changed_at is not None:
+            return INTENTS[self.intent]["text"]
+        return self.cfg.agents.operator_intent
 
     # ------------------------------------------------------------------
     def observe(self, t: int, obs: Observation) -> None:
@@ -214,7 +252,11 @@ class LLMOrchestrator(Orchestrator):
         for key, val in obs.extra.items():
             if key.endswith("_qoe"):
                 self.class_window.setdefault(key, []).append(np.asarray(val).copy())
-        if t % a.orchestrator_interval_steps:
+        if self._intent_pending:  # start, or a new goal: decide now, not at the next report
+            self._intent_pending = False
+            if t > 1:
+                self.intent_changed_at = t
+        elif t % a.orchestrator_interval_steps:
             return
         report = self.report(t)
         self.window, self.class_window = [], {}
@@ -282,11 +324,45 @@ class LLMOrchestrator(Orchestrator):
                 k[: -len("_qoe")]: round(float(np.mean(v, axis=0).min()), 3) for k, v in sorted(self.class_window.items())
             },
             "best_effort_shares": shares,
+            **self.class_state(),
             "priority_weights": [round(float(w), 2) for w in self.scheme.priority_weight],
             "max_priority_weight": a.max_priority_weight,
             "reward_mode": self.scheme.reward_mode,
             "aps_with_boosted_exploration": [int(i) for i in np.flatnonzero(self.scheme.eps_boost > 0)],
             "recent_history": self.history[-3:],
+        }
+
+    def class_state(self) -> dict[str, Any]:
+        """Traffic classes, their current policy and delivery since the last report."""
+        tr = self.scheme.traffic
+        if tr is None or not hasattr(tr, "order"):
+            return {}
+        a = self.cfg.agents
+        names = [c.name for c in tr.classes]
+        served, arrived = tr.served.copy(), tr.arrived.copy()
+        if self._served0 is None:
+            ds, da = served, arrived
+        else:
+            ds, da = served - self._served0, arrived - self._arrived0
+        self._served0, self._arrived0 = served, arrived
+        with np.errstate(divide="ignore", invalid="ignore"):
+            ratio = np.where(da > 0, ds / np.maximum(da, 1e-12), 1.0)
+        orders = [" > ".join(names[c] for c in tr.order[:, i]) for i in range(tr.n)]
+        common = max(set(orders), key=orders.count)
+        return {
+            "operator_intent_changed_at_step": self.intent_changed_at,
+            "classes": {
+                c.name: {
+                    "qoe": c.qoe, "default_share": c.capacity_share,
+                    "share_per_ap": [round(float(x), 3) for x in tr.share[tr.class_index[c.name]]],
+                    "worst_ap_delivered_fraction": round(float(ratio[tr.class_index[c.name]].min()), 3),
+                    "aps_below_90pct_delivered": [int(i) for i in np.flatnonzero(ratio[tr.class_index[c.name]] < 0.9)],
+                } for c in tr.classes
+            },
+            "scheduling_order": {"most_aps": common,
+                                 "other_aps": {str(i): o for i, o in enumerate(orders) if o != common}},
+            "reward_weights": self.scheme.reward_w or "default (traffic model QoE weights)",
+            "min_qoe_class_share": a.min_realtime_share,
         }
 
     def request(self, report: dict[str, Any]) -> dict[str, Any]:
@@ -300,7 +376,7 @@ class LLMOrchestrator(Orchestrator):
                               "format": {"type": "json_schema", "schema": schema}},
             "messages": [{
                 "role": "user",
-                "content": (f"Operator intent: {a.operator_intent}\n\n"
+                "content": (f"Operator intent: {self.intent_text() if self.qos else a.operator_intent}\n\n"
                             f"Network report (JSON):\n{json.dumps(report, sort_keys=True)}"),
             }],
         }
@@ -340,6 +416,11 @@ class LLMOrchestrator(Orchestrator):
                      "share": None if share is not None and float(share) < 0 else share}
         elif kind == "set_priority":
             value = {"aps": list(item.get("aps", [])), "weight": item.get("weight")}
+        elif kind == "set_class_policy":
+            value = {"aps": list(item.get("aps", [])), "priority": list(item.get("priority", [])),
+                     "shares": {str(cv.get("class_name")): cv.get("value") for cv in item.get("class_values", [])}}
+        elif kind == "set_reward_weights":
+            value = {"weights": {str(cv.get("class_name")): cv.get("value") for cv in item.get("class_values", [])}}
         else:
             value = item.get("text_value")
         return Directive(t, kind, value, str(item.get("reason", "")))

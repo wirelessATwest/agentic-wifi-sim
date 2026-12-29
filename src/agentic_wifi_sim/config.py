@@ -221,6 +221,20 @@ class AgentConfig:
     exploration_boost: float = 0.3  # epsilon given to APs flagged by the orchestrator
     exploration_boost_steps: int = 50
     # ---- layer 3: QoS orchestrator (ccrl_orch)
+    # reward class weights of layer 1 ({} = the traffic model's QoE weights);
+    # layer 3 may change them with set_reward_weights
+    reward_class_weights: dict[str, float] = field(default_factory=dict)
+    # safety floor of the class-policy lever: every QoE class keeps this share
+    min_realtime_share: float = 0.05
+    # operator goal of the intent-aware layer 3 (see INTENTS); events may change it
+    intent: str = "balanced"
+    # fixed-policy baseline (qos_mode "static"): apply the rule table's policy for
+    # this intent at every AP from the start and never change it ("" = only
+    # throttle best effort)
+    static_policy_intent: str = ""
+    # or a custom fixed policy in the rule table's format
+    # ({"shares": {...}, "priority": [...], "reward": {...} or None}); wins over static_policy_intent
+    static_policy: dict = field(default_factory=dict)
     # "adaptive": protect APs while their QoE is low; "static": throttle the
     # best-effort classes at every AP from the start (the fixed-policy baseline)
     qos_mode: str = "adaptive"
@@ -249,6 +263,10 @@ class AgentConfig:
     def __post_init__(self) -> None:
         if self.llm_mode not in ("cached", "replay", "live"):
             raise ValueError(f"unknown llm_mode {self.llm_mode!r}")
+        if self.static_policy_intent and self.static_policy_intent not in INTENTS:
+            raise ValueError(f"unknown static_policy_intent {self.static_policy_intent!r}")
+        if self.intent not in INTENTS:
+            raise ValueError(f"unknown intent {self.intent!r}; known: {sorted(INTENTS)}")
         if self.qos_mode not in ("adaptive", "static"):
             raise ValueError(f"unknown qos_mode {self.qos_mode!r}")
         if not 0.0 <= self.throttled_share <= 1.0:
@@ -261,6 +279,40 @@ class AgentConfig:
             raise ValueError("need 1 <= min_fed_interval <= fed_interval <= max_fed_interval")
         if self.learning_rate <= 0:
             raise ValueError("learning_rate must be positive")
+
+
+# Operator intents layer 3 understands. "text" is what the LLM orchestrator is
+# told; "metric" is how the experiment scores the intent (see docs/AGENTS.md).
+INTENTS: dict[str, dict[str, str]] = {
+    "balanced": {"text": "Maximise the worst-user QoE across all APs, over all traffic classes.",
+                 "metric": "worst-user combined QoE"},
+    "xr": {"text": "XR is critical: maximise the worst-user XR QoE. Digital-twin, AI and "
+                   "background traffic may get less as long as they keep working.",
+           "metric": "worst-user XR QoE"},
+    "dt": {"text": "Keep the digital-twin data fresh at every AP: minimise the worst-user "
+                   "digital-twin age of information. XR and AI may get somewhat less.",
+           "metric": "worst-user digital-twin AoI"},
+    "ai": {"text": "AI-agent requests must meet their deadlines at every AP: minimise AI "
+                   "deadline misses. Other classes may get somewhat less.",
+           "metric": "AI deadline-miss ratio"},
+    "bg_sla": {"text": "Maximise the worst-user QoE, but best-effort (background) users have a "
+                       "service-level agreement: every AP must deliver at least 90% of its "
+                       "background load.",
+               "metric": "worst-user QoE with background delivery >= 90% at every AP"},
+}
+
+
+# How the experiment scores each intent: per-class weights of the operator's
+# utility (classes not named weigh 0; "default" = the traffic model's weights).
+# bg_sla is scored with the default weights plus the background-delivery check.
+INTENT_UTILITY: dict[str, dict[str, float] | str] = {
+    "balanced": "default",
+    "xr": {"xr": 0.8, "dt": 0.1, "ai": 0.1},
+    "dt": {"xr": 0.1, "dt": 0.8, "ai": 0.1},
+    "ai": {"xr": 0.1, "dt": 0.1, "ai": 0.8},
+    "bg_sla": "default",
+}
+BG_SLA_DELIVERY = 0.9
 
 
 @dataclass(frozen=True)
@@ -278,6 +330,8 @@ class EventConfig:
       transmits all the time. Managed agents cannot coordinate with them.
     * ``sta_move``: ``ap_fraction`` of the STAs move to a random point up to
       ``distance_m`` from their AP.
+    * ``intent``: the operator's goal changes to ``intent`` (a key of ``INTENTS``);
+      only an intent-aware layer 3 reacts to it.
 
     Realizations with events also report ``post_event_qoe``: QoE averaged over
     the steps from the first event on.
@@ -290,9 +344,12 @@ class EventConfig:
     ap_fraction: float = 0.25
     count: int = 4
     distance_m: float = 30.0
+    intent: str = ""
 
     def __post_init__(self) -> None:
-        if self.kind not in ("traffic_scale", "foreign_aps", "sta_move"):
+        if self.kind == "intent" and self.intent not in INTENTS:
+            raise ValueError(f"unknown intent {self.intent!r}")
+        if self.kind not in ("traffic_scale", "foreign_aps", "sta_move", "intent"):
             raise ValueError(f"unknown event kind {self.kind!r}")
         if self.step < 1 or self.factor < 0 or not 0 < self.ap_fraction <= 1:
             raise ValueError("event needs step >= 1, factor >= 0 and 0 < ap_fraction <= 1")

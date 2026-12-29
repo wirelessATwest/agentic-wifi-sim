@@ -102,6 +102,9 @@ class ContextualRLScheme(Scheme):
         self.neighbours = [np.flatnonzero(neighbour_mask[k]) for k in range(self.n)]
         self.reward_mode = a.reward  # layer 3 may switch it
         self.priority_weight = np.ones(self.n)  # layer 3 may raise it for protected APs
+        # per-class reward weights of layer 1 (None = the traffic model's QoE)
+        rw = dict(a.reward_class_weights)
+        self.reward_w: dict[str, float] | None = rw or None
         self.traffic = None
         self.coord_bus = None
         if self.coordinated:
@@ -176,17 +179,35 @@ class ContextualRLScheme(Scheme):
         self.coord_changes = getattr(self, "coord_changes", 0) + int((granted != proposal).any(axis=1).sum())
         return granted
 
-    def reward(self, obs: Observation) -> np.ndarray:
-        if self.reward_mode == "local":
+    def local_qoe(self, obs: Observation) -> np.ndarray:
+        """Each AP's own QoE, weighted by the layer-1 reward weights."""
+        if not self.reward_w:
             return obs.qoe
+        num, den = np.zeros(self.n), 0.0
+        for c, w in self.reward_w.items():
+            if w > 0 and f"{c}_qoe" in obs.extra:
+                num = num + w * obs.extra[f"{c}_qoe"]
+                den += w
+        return num / den if den > 0 else obs.qoe
+
+    def reward(self, obs: Observation) -> np.ndarray:
+        q = self.local_qoe(obs)
+        if self.reward_mode == "local":
+            return q
         # neighbour_min needs neighbours' QoE: exchanged as a qoe_summary message
-        out = obs.qoe.copy()
+        out = q.copy()
         for i in range(self.n):
-            self.bus.broadcast(-1, i, "qoe_summary", float(obs.qoe[i]), 4)
+            self.bus.broadcast(-1, i, "qoe_summary", float(q[i]), 4)
         for i in range(self.n):
             vals = [m.payload for m in self.bus.collect(i, "qoe_summary")]
-            out[i] = min([obs.qoe[i]] + vals)
+            out[i] = min([q[i]] + vals)
         return out
+
+    def set_intent(self, intent: str) -> None:
+        """The operator's goal changed (scenario event): tell layer 3, if any."""
+        orch = getattr(self, "orchestrator", None)
+        if orch is not None and hasattr(orch, "set_intent"):
+            orch.set_intent(intent)
 
     def learn(self, t: int, obs: Observation) -> None:
         r = self.reward(obs)
@@ -351,7 +372,50 @@ class DirectiveValidator:
             if float(w) > 1.0 and len(aps) > max(1, self.n // 2):
                 return False, "may prioritise at most half of the APs at once"
             return True, ""
+        if d.kind == "set_reward_weights":
+            # value: {"weights": {class: weight}} for the layer-1 reward of every AP
+            v = d.value if isinstance(d.value, dict) else {}
+            w = v.get("weights")
+            qoe_classes = self._qoe_classes()
+            if not isinstance(w, dict) or not w:
+                return False, "weights must be a non-empty mapping"
+            if any(c not in qoe_classes for c in w):
+                return False, f"weights may name only QoE classes {sorted(qoe_classes)}"
+            if any(not isinstance(x, (int, float)) or not 0.0 <= float(x) <= 1.0 for x in w.values()):
+                return False, "each weight must be in [0, 1]"
+            if sum(float(x) for x in w.values()) <= 0:
+                return False, "at least one weight must be positive"
+            return True, ""
+        if d.kind == "set_class_policy":
+            # value: {"aps": [...], "priority": [class, ...], "shares": {class: share}}
+            v = d.value if isinstance(d.value, dict) else {}
+            aps = list(v.get("aps", []))
+            if not aps or any(not (0 <= int(i) < self.n) for i in aps):
+                return False, "invalid AP ids"
+            if self.cfg.traffic_model != "multiclass":
+                return False, "class policies need the multiclass traffic model"
+            classes = {c.name: c for c in self.cfg.multiclass.classes}
+            prio = list(v.get("priority", []))
+            if any(c not in classes for c in prio) or len(set(prio)) != len(prio):
+                return False, "priority must list distinct known classes"
+            shares = v.get("shares", {}) or {}
+            if not isinstance(shares, dict) or any(c not in classes for c in shares):
+                return False, "shares may name only known classes"
+            if any(not isinstance(x, (int, float)) or not 0.0 <= float(x) <= 1.0 for x in shares.values()):
+                return False, "each share must be in [0, 1]"
+            full = {c: float(shares.get(c, classes[c].capacity_share)) for c in classes}
+            if sum(full.values()) > 1.0 + 1e-9:
+                return False, "guaranteed shares may not add up to more than 1"
+            for c, cc in classes.items():
+                if cc.qoe != "none" and full[c] < a.min_realtime_share:
+                    return False, f"every QoE class keeps at least {a.min_realtime_share} of the capacity"
+            return True, ""
         return False, f"unknown directive {d.kind!r}"
+
+    def _qoe_classes(self) -> set[str]:
+        if self.cfg.traffic_model != "multiclass":
+            return set()
+        return {c.name for c in self.cfg.multiclass.classes if c.qoe != "none"}
 
 
 class Orchestrator:
@@ -383,6 +447,19 @@ class Orchestrator:
                 tr.set_share(d.value["class"], [int(i) for i in d.value["aps"]], d.value.get("share"))
         elif d.kind == "set_priority":
             self.scheme.priority_weight[[int(i) for i in d.value["aps"]]] = float(d.value["weight"])
+        elif d.kind == "set_reward_weights":
+            self.scheme.reward_w = {c: float(w) for c, w in d.value["weights"].items()}
+        elif d.kind == "set_class_policy":
+            tr = self.scheme.traffic
+            aps = [int(i) for i in d.value["aps"]]
+            if tr is not None and hasattr(tr, "set_priority_order"):
+                prio = list(d.value.get("priority", []))
+                if prio:
+                    tr.set_priority_order(prio, aps)
+                else:
+                    tr.reset_priority_order(aps)
+                for c in tr.class_index:
+                    tr.set_share(c, aps, (d.value.get("shares") or {}).get(c))
         self.applied.append(d)
         return True
 
@@ -436,6 +513,33 @@ class RuleBasedOrchestrator(Orchestrator):
             self.apply(d)
 
 
+# Rule table of the intent-aware layer 3: one hand-written policy per intent the
+# operator team anticipated. "shares" are guaranteed capacity shares (classes not
+# named keep their default), "priority" the order spare capacity is handed out,
+# "reward" the layer-1 reward weights. Intents missing here fall back to
+# "balanced": a rule table only knows the intents it was written for.
+INTENT_POLICIES: dict[str, dict] = {
+    "balanced": {"shares": {"bg": 0.0}, "priority": [], "reward": None},
+    "xr": {"shares": {"xr": 0.7, "dt": 0.1, "ai": 0.15, "bg": 0.0}, "priority": ["xr", "dt", "ai"],
+           "reward": {"xr": 0.8, "dt": 0.1, "ai": 0.1}},
+    "dt": {"shares": {"xr": 0.5, "dt": 0.25, "ai": 0.2, "bg": 0.0}, "priority": ["dt", "xr", "ai"],
+           "reward": {"xr": 0.1, "dt": 0.8, "ai": 0.1}},
+    "ai": {"shares": {"xr": 0.45, "dt": 0.1, "ai": 0.4, "bg": 0.0}, "priority": ["ai", "dt", "xr"],
+           "reward": {"xr": 0.1, "dt": 0.1, "ai": 0.8}},
+}
+
+
+def policy_directives(t: int, n: int, intent: str, why: str, policy: dict | None = None) -> list[Directive]:
+    """The directives that put a policy in place: ``policy`` if given, else the
+    rule table's policy for ``intent``."""
+    pol = policy or INTENT_POLICIES.get(intent, INTENT_POLICIES["balanced"])
+    out = [Directive(t, "set_class_policy", {"aps": list(range(n)), "priority": list(pol.get("priority", [])),
+                                             "shares": dict(pol.get("shares", {}))}, why)]
+    if pol.get("reward"):
+        out.append(Directive(t, "set_reward_weights", {"weights": dict(pol["reward"])}, why))
+    return out
+
+
 class QosOrchestrator(Orchestrator):
     """Layer 3 for ``ccrl_orch``: traffic-aware protection on a slow timescale.
 
@@ -458,11 +562,16 @@ class QosOrchestrator(Orchestrator):
         self.prev: np.ndarray | None = None
         self.protected = np.zeros(scheme.n, dtype=bool)
         self.protected_steps = 0.0
+        self.base_share: dict[str, float | None] = {c: None for c in cfg.agents.throttle_classes}
 
     def observe(self, t: int, obs: Observation) -> None:
         a = self.cfg.agents
         if a.qos_mode == "static":
-            if t == 1:  # fixed policy: best effort loses its guaranteed share everywhere, nothing else
+            if t == 1 and (a.static_policy or a.static_policy_intent):  # one fixed policy, never changed
+                for d in policy_directives(t, self.scheme.n, a.static_policy_intent, "fixed QoS policy",
+                                           a.static_policy or None):
+                    self.apply(d)
+            elif t == 1:  # fixed policy: best effort loses its guaranteed share everywhere, nothing else
                 for cls in a.throttle_classes:
                     self.apply(Directive(t, "set_class_share", {"aps": list(range(self.scheme.n)), "class": cls,
                                                                 "share": a.throttled_share}, "fixed QoS policy"))
@@ -490,7 +599,8 @@ class QosOrchestrator(Orchestrator):
         healed = [int(i) for i in np.flatnonzero(self.protected & (q >= a.qos_restore_qoe))]
         if healed:
             for cls in a.throttle_classes:
-                directives.append(Directive(t, "set_class_share", {"aps": healed, "class": cls, "share": None},
+                directives.append(Directive(t, "set_class_share", {"aps": healed, "class": cls,
+                                                                   "share": self.base_share.get(cls)},
                                             "QoE healthy again: restore defaults"))
             if self.scheme.coordinated:
                 directives.append(Directive(t, "set_priority", {"aps": healed, "weight": 1.0}, "QoE healthy again"))
@@ -502,12 +612,59 @@ class QosOrchestrator(Orchestrator):
         self.prev = q
         for d in directives:
             if self.apply(d) and d.kind == "set_class_share":
-                self.protected[d.value["aps"]] = d.value["share"] is not None
+                self.protected[d.value["aps"]] = d.value["share"] != self.base_share.get(d.value["class"])
 
     def audit(self) -> dict[str, float]:
         out = super().audit()
         out["protected_ap_share"] = self.protected_steps / max(1.0, self.cfg.num_steps * self.scheme.n)
         return out
+
+
+class IntentOrchestrator(QosOrchestrator):
+    """Layer 3 for ``ccrl_intent``: the QoS orchestrator plus intent-to-policy rules.
+
+    At the start, and whenever the operator's intent changes, it looks the intent
+    up in :data:`INTENT_POLICIES` and applies that policy at every AP (guaranteed
+    shares, scheduling order, layer-1 reward weights). The adaptive protection of
+    :class:`QosOrchestrator` keeps running on top.
+    """
+
+    def __init__(self, cfg: SimConfig, scheme: ContextualRLScheme) -> None:
+        super().__init__(cfg, scheme)
+        self.intent = cfg.agents.intent
+        self.pending = True
+        self.intent_changes = 0
+
+    def set_intent(self, intent: str) -> None:
+        if intent != self.intent:
+            self.intent, self.pending = intent, True
+            self.intent_changes += 1
+
+    def apply_intent(self, t: int) -> None:
+        known = self.intent in INTENT_POLICIES
+        why = f"intent {self.intent!r}" + ("" if known else " has no rule: falling back to 'balanced'")
+        for d in policy_directives(t, self.scheme.n, self.intent, why):
+            self.apply(d)
+        pol = INTENT_POLICIES.get(self.intent, INTENT_POLICIES["balanced"])
+        self.base_share = {c: pol["shares"].get(c) for c in self.cfg.agents.throttle_classes}
+        self.protected[:] = False
+        self.pending = False
+
+    def observe(self, t: int, obs: Observation) -> None:
+        if self.pending:
+            self.apply_intent(t)
+        super().observe(t, obs)
+
+
+class IntentOrchestratedScheme(ContextualRLScheme):
+    """``ccrl`` with the intent-aware rule-based layer 3."""
+
+    name = "ccrl_intent"
+    coordinated = True
+    orchestrated = True
+
+    def make_orchestrator(self):
+        return IntentOrchestrator(self.cfg, self)
 
 
 class CoordinatedLLMScheme(ContextualRLScheme):
@@ -527,6 +684,7 @@ SCHEMES.update({
     "ccrl_llm": CoordinatedLLMScheme,
     "ccrl": CoordinatedRLScheme,
     "ccrl_orch": CoordinatedOrchestratedScheme,
+    "ccrl_intent": IntentOrchestratedScheme,
     "crl": ContextualRLScheme,
     "cfl": FederatedContextualScheme,
     "cfl_orch": OrchestratedFederatedScheme,
