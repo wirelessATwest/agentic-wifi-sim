@@ -387,7 +387,7 @@ DIGITAL_TWIN_CLASS = ClassConfig(
     name="dt", arrival="periodic", period_s=_DT_PERIOD_S,
     message_bits=(DT_CAMERA_MBPS + DT_RADAR_MBPS + DT_TELEMETRY_MBPS) * 1e6 * _DT_PERIOD_S,
     capacity_share=0.1, priority=0,  # [assumption] scheduler design
-    deadline_s=0.02, drop_expired=False,  # [source] upper end of 5-20 ms, TS 22.156
+    deadline_s=0.01, drop_expired=False,  # [source] upper end of 1-10 ms, TR 22.870
     qoe="freshness", qoe_weight=0.3,  # [assumption] weight
     target_aoi_s=0.2,  # [source] 200 ms freshness bound, arXiv:2610.26201
 )

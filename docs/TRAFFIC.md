@@ -90,7 +90,7 @@ chose it, and it should be varied before a claim depends on it.
 | Class | Arrival | Mean load | Share | Priority | Deadline | QoE (weight) |
 |---|---|---|---|---|---|---|
 | `xr` | constant 30 Mbps | 30 Mbps | 0.5 | 1 | none | `xr`, 25 Mbps / 20 ms (0.4) |
-| `dt` | 410.5 kbit every 50 ms | 8.21 Mbps | 0.1 | 0 | 20 ms | `freshness`, AoI 200 ms (0.3) |
+| `dt` | 410.5 kbit every 50 ms | 8.21 Mbps | 0.1 | 0 | 10 ms | `freshness`, AoI 200 ms (0.3) |
 | `ai` | 20 agents, log-normal gaps and sizes | 0.54 Mbps | 0.2 | 2 | 100 ms | `deadline` (0.3) |
 | `bg` | constant 10 Mbps | 10 Mbps | 0.2 | 3 | none | none |
 
@@ -106,7 +106,7 @@ Subtype: raw sensor streams that keep the twin of one physical object up to date
 | Sensors per object, one object per AP | one of each | Assumption |
 | Update interval | 50 ms | Assumption, inside the source range of 20 to 100 ms [1] |
 | Update size | 410.5 kbit (51 kB) | Derived: rate x interval. Inside the 15 to 250 kB per 10 to 100 ms that [2] gives for video-operated mobile robots |
-| Deadline | 20 ms | Source: upper end of the 5 to 20 ms end-to-end latency in [1]. We apply all of it to the AP queue, which is lenient |
+| Deadline | 10 ms | Source: upper end of the 1 to 10 ms end-to-end latency for real-time digital twins in [8] (tentative, in brackets there). We apply all of it to the AP queue. It equals one simulation step, so an update meets it only if it is delivered in the step it arrives |
 | AoI target | 200 ms | Source: freshness bound used for a robot-arm twin in [3] |
 | Event-triggered updates | none | No published event rate was found, so the old one was removed |
 
@@ -114,10 +114,16 @@ Subtype: raw sensor streams that keep the twin of one physical object up to date
 for 43.21 Mbps in total, updated every 100 ms because [1] NOTE 3 assumes about 10 Hz
 LiDAR sampling. It is a heavy-load stress case.
 
+Cross-check: the 6G use-case study [8] covers real-time twins of industrial plants,
+indoor and outdoor, and gives an uplink rate below 100 Mbps with video as the most demanding part.
+Both profiles fit. That row gives no message size or update interval,
+so those still rest on [1]. The cooperating-robots row of [8] (Table 14.2.6.4-1), which covers
+digital-twin applications among others, lists a tentative interval of 10 ms or less. That is
+faster than our 50 ms, so test shorter intervals too.
+
 Caveat: the row used from [1] describes road-traffic twins. Our web search
 in December 2026 did not turn up an indoor Wi-Fi digital-twin traffic model from
-IEEE 802.11, 3GPP or ITU-T. 3GPP TR 22.870 (6G use cases) could not be opened, so
-check it for newer digital-twin values.
+IEEE 802.11, 3GPP or ITU-T.
 
 ### AI service (`ai`)
 
@@ -139,6 +145,9 @@ Caveats:
   serialization cap near 124 KB, so real requests may be larger.
 - [4] and [6] are recent preprints; [6] reports draft 3GPP TR 26.870 values. Check for
   updated versions before publication.
+- Cross-check: draft TR 26.870 V0.7.1 [9] measures about 172 kB of uplink per turn for a
+  personal-assistant agent, for the same reason (the context is sent again each time).
+  A turn can hold several calls, so this supports the order of magnitude only.
 - Responses (median 1.4 KB in [4], about 1% of the volume) are not generated.
 - Other AI services look very different. In the 3GPP SA4 testbed [6, 7] the uplink/downlink
   ratio runs from about 0.0001 (image generation) to about 300 (video understanding).
@@ -163,6 +172,8 @@ the AP's rate. Uplink contention and STA transmit power are not modelled.
 5. "IEEE 802.11bx - WLAN Intelligent Networking (WIN)", October 2026. <https://arxiv.org/html/2610.07900>
 6. I. Bouazizi, "Characterizing AI Service Traffic for 6G", November 2026. <https://arxiv.org/html/2611.07250>
 7. 5G-MAG 6G Testbed results. <https://www.5g-mag.com/testbeds/6g-testbed/results/>
+8. 3GPP TR 22.870 V20.0.0 (March 2026), Table 14.2.6.2-1, "Real-Time Digital Twin". <https://www.3gpp.org/ftp/Specs/archive/22_series/22.870/22870-k00.zip>
+9. 3GPP TR 26.870 V0.7.1 (draft), agentic scenario results. <https://www.3gpp.org/ftp/Specs/archive/26_series/26.870/26870-071.zip>
 
 ### Old placeholder numbers
 

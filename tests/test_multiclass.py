@@ -164,11 +164,12 @@ def test_lognormal_gaps_have_the_published_median_and_shape():
     assert logs.std() == pytest.approx(c.iat_sigma, rel=0.05)
 
 
-def test_digital_twin_profiles_match_ts_22_156():
+def test_digital_twin_profiles_match_3gpp_ranges():
     assert DIGITAL_TWIN_CLASS.mean_rate_mbps() == pytest.approx(8.21)
     assert DIGITAL_TWIN_LIDAR_CLASS.mean_rate_mbps() == pytest.approx(43.21)
     for c in (DIGITAL_TWIN_CLASS, DIGITAL_TWIN_LIDAR_CLASS):
-        assert 0.02 <= c.period_s <= 0.1 and 0.005 <= c.deadline_s <= 0.02
+        assert 0.02 <= c.period_s <= 0.1  # TS 22.156
+        assert 0.001 <= c.deadline_s <= 0.01 and c.mean_rate_mbps() < 100  # TR 22.870
 
 
 def test_placeholder_preset_keeps_the_paper_v1_numbers():
