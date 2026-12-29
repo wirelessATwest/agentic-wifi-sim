@@ -23,12 +23,26 @@ from datetime import datetime
 from pathlib import Path
 
 from . import agents  # noqa: F401  (registers the agent schemes)
-from .config import NESXR26_AP_COUNTS, SimConfig, multiclass_config, multiclass_fl_config, nesxr26_config
+from .config import (
+    NESXR26_AP_COUNTS,
+    SimConfig,
+    multiclass_config,
+    multiclass_fl_config,
+    multiclass_fl_lidar_config,
+    multiclass_fl_placeholder_config,
+    nesxr26_config,
+)
 from .io import save_result, write_legacy, write_manifest, write_overall_summary
 from .runner import run_scheme
 from .schemes import SCHEMES
 
-PRESETS = {"nesxr26": nesxr26_config, "multiclass": multiclass_config, "multiclass_fl": multiclass_fl_config}
+PRESETS = {
+    "nesxr26": nesxr26_config,
+    "multiclass": multiclass_config,
+    "multiclass_fl": multiclass_fl_config,
+    "multiclass_fl_lidar": multiclass_fl_lidar_config,
+    "multiclass_fl_placeholder": multiclass_fl_placeholder_config,
+}
 BASELINE_SCHEMES = ["fixed", "random", "rl", "frl"]
 
 
