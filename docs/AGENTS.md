@@ -109,8 +109,20 @@ its guaranteed share at every AP from the start, and nothing else changes.
 
 ### Results on the corrected model (`paper_v3*.json`)
 
-Standard SINR, proposal rule, 16 APs in 100x100 m: see the sweep outputs; the
-numbers are added here when the 500-realization sweeps are final.
+Standard SINR, proposal rule, 100x100 m, 500 realizations, paired over realizations.
+
+- `paper_v3.json`, 16 APs, worst-user QoE: FRL 0.756, FRL / CRL on the wider
+  graph 0.742 / 0.732, `ccrl` 0.797, fixed policy 0.815, `ccrl_orch` 0.830.
+  `ccrl` − FRL +0.041 ± 0.014, − `frl_t90` +0.055 ± 0.015; `ccrl_orch` − fixed
+  policy +0.015 ± 0.002. Outage 1.7 % (FRL) → 0; worst DT AoI 432 → 58 ms.
+  At 8 APs FRL is better on worst-user QoE (0.966 vs 0.947); layer 2 helps
+  only when the network is dense.
+- `paper_v3_dynamic.json`, 16 APs: FRL 0.345, CRL wider graph 0.411, `ccrl`
+  0.479, fixed policy 0.509, `ccrl_orch` 0.512 (`ccrl` − FRL +0.134 ± 0.008;
+  `ccrl_orch` − fixed policy +0.003 ± 0.003).
+- `paper_v3_sensitivity.json` (200 realizations): at 200x200 m nothing is left
+  to gain (`ccrl` − FRL −0.004 ± 0.010); at 100x100 m the proposal rule beats the
+  grant rule by +0.052 ± 0.017.
 
 ### Earlier results on the NESXR scaling (`paper_v2*.json`, grant rule, 200x200 m)
 
@@ -136,6 +148,38 @@ APs switch on at step 600): FRL 0.32, CRL 0.40, `ccrl` 0.45, fixed policy 0.47,
 - Under strong changes (scenario events below) this does not change: layer 3
   matches the fixed policy, and re-exploration adds nothing, because layer 1
   re-learns through its value updates.
+
+## Layer 3: operator intents (`ccrl_intent`, `ccrl_llm`)
+
+`agents.intent` (or an `intent` scenario event) sets the operator's goal, one of
+`config.INTENTS`: `balanced`, `xr`, `dt`, `ai`, `bg_sla`. Each run is scored with
+`intent_qoe`, a per-class weighted QoE (`config.INTENT_UTILITY`; 0.8 on the
+favoured class), and `bg_sla` also with `bg_sla_violation` (share of APs below
+90 % background delivery).
+
+Two levers serve intents, both through the validator:
+
+- `set_class_policy` (aps, priority, shares): guaranteed shares of any class
+  and the order spare capacity is handed out. Shares add up to at most 1, and
+  every QoE class keeps at least `min_realtime_share` (default 0.05).
+- `set_reward_weights`: the per-class weights of the layer-1 reward.
+
+`ccrl_intent` looks the intent up in `agents.INTENT_POLICIES` at the start and
+at every change, then runs the QoS orchestrator on top. Intents missing from the
+table (`bg_sla`) fall back to `balanced`. Fixed baselines: `qos_mode = "static"`
+with `static_policy_intent` (one table entry, never changed) or `static_policy`
+(any policy). `ccrl_llm` gets the intent's text, the class state (shares,
+scheduling order, delivery per class) and the same levers; it decides at step 1
+and whenever the intent changes.
+
+Results (`paper_v3_intent.json`, busy hour ×1.5, 16 APs, 200 realizations),
+worst-user intent QoE, intent rules − intent-blind `ccrl_orch`: XR +0.045 ± 0.006,
+balanced +0.010, DT +0.004, AI +0.006. No single fixed policy serves every
+intent (the XR policy is the only good one for XR and costs 0.19 on DT). For
+`bg_sla` the rules leave 2.2 % of APs below the SLA; a hand-made policy reaches
+0.2 %. When the intent changes mid-run (`paper_v3_intent_change.json`) the rules
+beat the best fixed policy by +0.040 ± 0.006 and `ccrl_orch` by +0.018 ± 0.005.
+The rule table was tuned on seed 777, the sweeps use seed 100.
 
 ## Scenario events
 
