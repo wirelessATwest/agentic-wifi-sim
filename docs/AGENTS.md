@@ -100,7 +100,19 @@ and prioritises at most half the APs.
 `agents.qos_mode = "static"` is the **fixed-policy baseline**: best effort loses
 its guaranteed share at every AP from the start, and nothing else changes.
 
-### What the ablations show (placeholder traffic, 16 APs, paired over realizations)
+### Final results (new traffic profiles, 500 realizations, 16 APs, paired)
+
+`experiments/paper_v2.json`, worst-user QoE: FRL 0.58, CRL (neighbour-min) 0.65,
+FRL / CRL on the wider graph 0.74 / 0.73, `ccrl` 0.81, `ccrl` + fixed policy 0.83,
+`ccrl_orch` 0.84. `ccrl` vs CRL +0.16 ± 0.02, vs the wider-graph baselines
++0.07 ± 0.01; `ccrl_orch` vs `ccrl` +0.028 ± 0.005, vs the fixed policy +0.006 ± 0.003.
+
+`experiments/paper_v2_dynamic.json` (half the users move at step 300, six foreign
+APs switch on at step 600): FRL 0.32, CRL 0.40, `ccrl` 0.45, fixed policy 0.47,
+`ccrl_orch` 0.46 (`ccrl` vs CRL +0.05 ± 0.01; `ccrl_orch` vs fixed policy
+-0.007 ± 0.004).
+
+### Design-phase ablations (placeholder traffic, 16 APs, paired over realizations)
 
 - `ccrl` vs `crl` with neighbour-min reward: worst-user QoE 0.74 vs 0.49. Even
   when FRL and CRL get the same wider neighbour graph (0.59, 0.61), `ccrl` adds
