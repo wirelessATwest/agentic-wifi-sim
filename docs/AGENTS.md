@@ -153,7 +153,22 @@ directives are counted in the audit.
 The rule-based orchestrator is the baseline for the LLM orchestrator below, which
 issues the same directive types through the same validator.
 
-## Layer 3: LLM orchestrator (`cfl_llm`)
+## Layer 3: LLM orchestrators (`cfl_llm`, `ccrl_llm`)
+
+`ccrl_llm` is `ccrl` with Claude at layer 3, using the QoS orchestrator's levers
+(`set_class_share`, `set_priority`, `boost_exploration`, `set_reward`) through the
+same validator. Its report adds per-class worst-AP QoE, the best-effort shares per
+AP and the coordination priority weights. With an LLM that issues no directive it
+reproduces `ccrl` exactly (tested). This is the LLM arm of the ablation
+**none (`ccrl`) vs fixed policy (`ccrl_bgfix`) vs rules (`ccrl_orch`) vs LLM
+(`ccrl_llm`)**: `experiments/paper_v2_llm.json` (16 APs, 20 realizations, about
+200 LLM calls for the LLM variant). In a sweep each chunk keeps its decisions in
+`llm_cache/<label>_APs<N>_r<first>.jsonl`; replay with the same `--chunk`.
+
+An answer that never matches the schema (`stop_reason: schema_enforcement_failed`)
+is retried once, then counted in `llm_bad_responses` and no directive is applied.
+
+The rest of this section describes `cfl_llm`, which is `cfl` with Claude at layer 3.
 
 `cfl_llm` is `cfl` with Claude at layer 3 (`llm_orchestrator.py`). Layers 1 and 2
 are identical to `cfl` and `cfl_orch`. With an LLM that issues no directives,
@@ -178,12 +193,13 @@ second of simulated time, not every 10 ms.
 
 ```bash
 pip install -e ".[llm]"
-export ANTHROPIC_API_KEY=...          # or: ant auth login
+ant auth login   # or set ANTHROPIC_API_KEY, ant CLI: https://platform.claude.com/docs/en/cli-sdks-libraries/cli/quickstart
 python -m agentic_wifi_sim run --preset multiclass_fl --aps 16 --realizations 20 \
     --schemes cfl cfl_orch cfl_llm
 ```
 
-Settings (`agents.*`): `llm_model` (default `claude-opus-5-5`), `llm_effort`
+Settings (`agents.*`): `llm_model` (default `claude-opus-5-6`, which needs an
+organization with 30-day data retention; use `claude-opus-5-5` under zero data retention), `llm_effort`
 (default `medium`), `llm_max_tokens`, `operator_intent`, `llm_mode`, `llm_cache_path`.
 
 ### Reproducibility and cost

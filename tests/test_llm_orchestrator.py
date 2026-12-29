@@ -52,7 +52,7 @@ def test_request_shape_and_directives_applied(fake):
         s.orchestrator.observe(t, obs)
     assert len(f.requests) == 1
     req = f.requests[0]
-    assert req["model"] == "claude-opus-5-5"
+    assert req["model"] == "claude-opus-5-6"
     assert req["output_config"]["format"]["type"] == "json_schema"
     assert req["output_config"]["effort"] == "medium"
     report = json.loads(req["messages"][0]["content"].split("Network report (JSON):\n", 1)[1])
@@ -116,3 +116,40 @@ def test_llm_and_rule_based_share_layers_1_and_2(fake):
         run_scheme("cfl_llm", cfg, realizations=[0]).per_ap_mean["qoe"],
         run_scheme("cfl", cfg, realizations=[0]).per_ap_mean["qoe"],
     )
+
+
+def _q(kind, aps=(), class_name="", share=0.0, weight=1.0, text_value=""):
+    return {"kind": kind, "int_value": 0, "aps": list(aps), "text_value": text_value,
+            "class_name": class_name, "share": share, "weight": weight, "reason": "r"}
+
+
+def test_ccrl_llm_uses_qos_levers_through_the_validator(fake):
+    f, cfg = fake([_q("set_class_share", aps=[1], class_name="bg", share=0.0),
+                   _q("set_priority", aps=[1], weight=2.0),
+                   _q("set_class_share", aps=[0], class_name="bg", share=0.9),   # above default: rejected
+                   _q("set_class_share", aps=[0], class_name="xr", share=0.0)])  # not best effort: rejected
+    res = run_scheme("ccrl_llm", cfg, realizations=[0])
+    req = f.requests[0]
+    assert req["system"] == llm.QOS_SYSTEM_PROMPT
+    kinds = req["output_config"]["format"]["schema"]["properties"]["directives"]["items"]["properties"]["kind"]["enum"]
+    assert "set_class_share" in kinds and "set_fed_interval" not in kinds
+    report = json.loads(req["messages"][0]["content"].split("Network report (JSON):\n", 1)[1])
+    assert "best_effort_shares" in report and len(report["priority_weights"]) == 4
+    n_calls = cfg.num_steps // cfg.agents.orchestrator_interval_steps
+    assert res.audit["directives_applied"][0] == 2 * n_calls
+    assert res.audit["directives_rejected"][0] == 2 * n_calls
+    # the second report shows the throttled share and the raised priority
+    r2 = json.loads(f.requests[1]["messages"][0]["content"].split("Network report (JSON):\n", 1)[1])
+    assert r2["best_effort_shares"]["bg"]["per_ap"][1] == 0.0 and r2["priority_weights"][1] == 2.0
+
+
+def test_ccrl_llm_with_idle_llm_equals_ccrl(fake):
+    f, cfg = fake([])
+    a = run_scheme("ccrl_llm", cfg, realizations=[0])
+    b = run_scheme("ccrl", cfg, realizations=[0])
+    np.testing.assert_array_equal(a.per_ap_mean["qoe"], b.per_ap_mean["qoe"])
+
+
+def test_negative_share_restores_default():
+    d = llm.LLMOrchestrator.to_directive(5, _q("set_class_share", aps=[0], class_name="bg", share=-1))
+    assert d.value == {"aps": [0], "class": "bg", "share": None}

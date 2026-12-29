@@ -43,6 +43,7 @@ LABELS = {
     "ccrl": "CCRL (L1 + L2 coordination)",
     "ccrl_bgfix": "CCRL + fixed QoS policy",
     "ccrl_orch": "CCRL + QoS orchestrator (L3)",
+    "ccrl_llm": "CCRL + LLM orchestrator (L3)",
 }
 
 # (summary column, y-axis label, file name, y-limits or None)

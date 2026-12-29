@@ -237,7 +237,7 @@ class AgentConfig:
         "AI requests within their deadlines. Keep federation overhead low when the "
         "network is healthy."
     )
-    llm_model: str = "claude-opus-5-5"
+    llm_model: str = "claude-opus-5-6"
     llm_effort: str = "medium"  # low | medium | high | xhigh | max
     llm_max_tokens: int = 4000
     # "cached": reuse a cached answer for an identical prompt, call the API otherwise

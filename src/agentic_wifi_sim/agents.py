@@ -510,7 +510,21 @@ class QosOrchestrator(Orchestrator):
         return out
 
 
+class CoordinatedLLMScheme(ContextualRLScheme):
+    """``ccrl`` with the LLM orchestrator, using the QoS orchestrator's levers."""
+
+    name = "ccrl_llm"
+    coordinated = True
+    orchestrated = True
+
+    def make_orchestrator(self):
+        from .llm_orchestrator import LLMOrchestrator
+
+        return LLMOrchestrator(self.cfg, self)
+
+
 SCHEMES.update({
+    "ccrl_llm": CoordinatedLLMScheme,
     "ccrl": CoordinatedRLScheme,
     "ccrl_orch": CoordinatedOrchestratedScheme,
     "crl": ContextualRLScheme,
