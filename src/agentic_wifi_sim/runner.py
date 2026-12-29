@@ -19,7 +19,7 @@ import numpy as np
 from .config import SimConfig
 from .phy import PhyModel
 from .schemes import Observation, make_scheme
-from .topology import generate_layouts, topology_for
+from .topology import build_topology, generate_layouts, rx_power_dbm_at, topology_for
 from .multiclass import make_traffic_model
 
 METRICS = ("rate_mbps", "xr_throughput_mbps", "xr_delay_ms", "qoe")
@@ -42,17 +42,83 @@ class RunResult:
     audit: dict[str, list[float]] = field(default_factory=dict)
 
 
+_EVENT_STREAM = 0xE7E47
+
+
+def hotspot_aps(cfg: SimConfig, topo, r: int, event) -> np.ndarray:
+    """A random AP plus its strongest-heard neighbours: ``ap_fraction`` of the APs."""
+    n = cfg.num_aps
+    rng = np.random.default_rng([cfg.seed, r, _EVENT_STREAM, event.step])
+    centre = int(rng.integers(n))
+    k = max(1, int(round(event.ap_fraction * n)))
+    power = topo.ap_to_ap_dbm()[centre].copy()
+    power[centre] = np.inf
+    return np.sort(np.argsort(-power, kind="stable")[:k])
+
+
+class _Scenario:
+    """Applies a realization's events; the same changes for every scheme."""
+
+    def __init__(self, cfg: SimConfig, topo, r: int) -> None:
+        self.cfg, self.topo, self.r = cfg, topo, r
+        self.by_step: dict[int, list] = {}
+        for e in cfg.events:
+            self.by_step.setdefault(e.step, []).append(e)
+        self.first_step = min(self.by_step) if self.by_step else None
+        self.foreign_xy = np.zeros((0, 2))
+        self.foreign_links = np.zeros((0, cfg.radio.num_links), dtype=int)
+
+    def rng(self, e) -> np.random.Generator:
+        return np.random.default_rng([self.cfg.seed, self.r, _EVENT_STREAM, e.step, len(e.kind)])
+
+    def apply(self, t: int, phy: PhyModel, queues) -> PhyModel:
+        radio = self.cfg.radio
+        for e in self.by_step.get(t, ()):
+            if e.kind == "traffic_scale":
+                queues.scale_load(e.class_name, hotspot_aps(self.cfg, self.topo, self.r, e), e.factor)
+                continue
+            rng = self.rng(e)
+            if e.kind == "foreign_aps":
+                xy = np.column_stack([rng.uniform(0, radio.area_x_m, e.count), rng.uniform(0, radio.area_y_m, e.count)])
+                links = np.zeros((e.count, radio.num_links), dtype=int)
+                for f in range(e.count):
+                    while links[f].sum() == 0:
+                        links[f] = rng.integers(0, 2, radio.num_links)
+                self.foreign_xy = np.vstack([self.foreign_xy, xy])
+                self.foreign_links = np.vstack([self.foreign_links, links])
+            elif e.kind == "sta_move":
+                n = self.cfg.num_aps
+                k = max(1, int(round(e.ap_fraction * n)))
+                movers = rng.choice(n, size=k, replace=False)
+                ang = rng.uniform(0, 2 * np.pi, k)
+                rad = e.distance_m * np.sqrt(rng.uniform(0, 1, k))
+                sta = self.topo.sta_xy_m.copy()
+                sta[movers] = self.topo.ap_xy_m[movers] + np.column_stack([rad * np.cos(ang), rad * np.sin(ang)])
+                sta[:, 0] = np.clip(sta[:, 0], 0, radio.area_x_m)
+                sta[:, 1] = np.clip(sta[:, 1], 0, radio.area_y_m)
+                self.topo = build_topology(self.topo.ap_xy_m, radio, sta)
+                phy = PhyModel(self.topo, radio)
+            if len(self.foreign_xy):
+                p_mw = 10.0 ** (rx_power_dbm_at(self.topo.sta_xy_m, self.foreign_xy, radio) / 10.0)
+                phy.external_mw = p_mw @ self.foreign_links
+        return phy
+
+
 def run_realization(scheme, cfg: SimConfig, layouts: np.ndarray, r: int):
     """Simulate one realization; returns (series dict of (T, N) arrays, queue model)."""
     topo = topology_for(cfg, layouts, r)
     phy = PhyModel(topo, cfg.radio)
     queues = make_traffic_model(cfg, r)
     scheme.reset(r, topo.neighbour_mask(cfg.radio.neighbour_rssi_threshold_dbm))
+    scheme.attach(topo, queues)
+    scenario = _Scenario(cfg, topo, r)
 
     T, N = cfg.num_steps, cfg.num_aps
     fl_class = cfg.agents.fl_overhead_class
     series = {m: np.zeros((T, N)) for m in METRICS}
     for t in range(1, T + 1):
+        if scenario.by_step:
+            phy = scenario.apply(t, phy, queues)
         if fl_class:
             extra_bits = scheme.overhead_bits()
             if extra_bits is not None:
@@ -80,6 +146,10 @@ def run_realization(scheme, cfg: SimConfig, layouts: np.ndarray, r: int):
         series["xr_throughput_mbps"][t - 1] = q.xr_throughput_bps / 1e6
         series["xr_delay_ms"][t - 1] = q.xr_delay_s * 1000.0
         series["qoe"][t - 1] = q.qoe
+    if scenario.first_step is not None:
+        # QoE after the first change, shown as a full-length series whose mean is the post-event mean
+        post = series["qoe"][scenario.first_step - 1:]
+        series["post_event_qoe"] = np.broadcast_to(post.mean(axis=0), (T, N)).copy()
     return series, queues
 
 

@@ -58,6 +58,10 @@ per-class worst-user QoE at the largest network.
 
 - `paper_v1.json`: multi-class traffic with FL overhead; Fixed, Random, RL, FRL,
   CRL (local and neighbour-min reward), CFL and CFL + rule-based L3. No LLM.
+- `paper_v2.json`: adds the layer-2 link coordination (`ccrl`), the QoS
+  orchestrator (`ccrl_orch`), the fixed-policy baseline and FRL/CRL on the same
+  wider neighbour graph. `paper_v2_dynamic.json`: the same under users moving and
+  a neighbouring network switching on.
 - `nesxr_v1.json`: the NESXR 2026 XR + background setting, for continuity with
   the published paper.
 
@@ -93,7 +97,7 @@ src/agentic_wifi_sim/
   traffic.py    NESXR XR/background queues, delay proxy, QoE
   multiclass.py multi-class arrivals, scheduler, FIFO queues, AoI, deadlines, per-class QoE
   schemes.py    Fixed, Random, RL, FRL behind one select/learn interface
-  agents.py     L1 contextual AP agents, FedAvg (cfl), rule-based L3 orchestrator (cfl_orch)
+  agents.py     L1 contextual AP agents, FedAvg (cfl), link coordination (ccrl), rule-based and QoS L3 orchestrators
   llm_orchestrator.py  L3 LLM orchestrator (cfl_llm): structured directives, validator, cache/replay
   coordination.py  L2 message bus: privacy policy, neighbour-only delivery, audit log
   runner.py     realization loop

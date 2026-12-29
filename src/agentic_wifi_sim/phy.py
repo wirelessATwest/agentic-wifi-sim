@@ -66,6 +66,8 @@ class PhyModel:
         self.noise_mw = float(dbm_to_mw(radio.noise_power_dbm))
         w = radio.link_width_mhz
         self.max_rate_mbps = (radio.num_links * w) * np.log2(1.0 + self.signal_mw / self.noise_mw)
+        # (N, L) interference per link from transmitters outside the managed network
+        self.external_mw: np.ndarray | None = None
 
     def step(self, links: np.ndarray) -> PhyOutcome:
         links = np.asarray(links, dtype=int)
@@ -79,6 +81,8 @@ class PhyModel:
         for j in range(n):
             interference += contrib[:, j]
         num_interferers = np.count_nonzero(overlap, axis=1)
+        if self.external_mw is not None:
+            interference = interference + (links * self.external_mw).sum(axis=1)
         bw = links.sum(axis=1).astype(float)
         sinr = self.signal_mw / (self.noise_mw + w * interference)
         rate = (bw * w) * np.log2(1.0 + sinr)

@@ -47,6 +47,10 @@ class Scheme:
         self.n = neighbour_mask.shape[0]
         self.neighbour_mask = neighbour_mask
 
+    def attach(self, topo, traffic) -> None:
+        """Called after ``reset``: the AP-side view of the radio (``topo``, used for
+        beacon RSSI) and the traffic model (whose per-AP QoS settings layer 3 may change)."""
+
     def select(self, t: int) -> np.ndarray:  # pragma: no cover - interface
         raise NotImplementedError
 

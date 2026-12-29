@@ -94,6 +94,10 @@ class MultiClassModel:
         self.arrivals = [_ArrivalProcess(c, n, self.dt, rng) for c in self.classes]
         self.priority_order = sorted(range(C), key=lambda i: self.classes[i].priority)
         self.shares = np.array([c.capacity_share for c in self.classes])
+        # per-AP guaranteed shares (layer 3 may lower a best-effort class) and
+        # per-AP offered-load multipliers (scenario events)
+        self.share = np.repeat(self.shares[:, None], n, axis=1)
+        self.load_scale = np.ones((C, n))
         self.qoe_w = np.array([c.qoe_weight if c.qoe != "none" else 0.0 for c in self.classes])
         self.xr_idx = next((i for i, c in enumerate(self.classes) if c.name == "xr"), None)
 
@@ -117,6 +121,16 @@ class MultiClassModel:
         """Queue extra bits (e.g. federated model updates) at the start of the next step."""
         self._injected[self.class_index[class_name]] += bits
 
+    def set_share(self, class_name: str, aps, share: float | None) -> None:
+        """Set the guaranteed share of one class at some APs (None restores the default)."""
+        c = self.class_index[class_name]
+        aps = np.asarray(aps, dtype=int)
+        self.share[c, aps] = self.shares[c] if share is None else share
+
+    def scale_load(self, class_name: str, aps, factor: float) -> None:
+        """Multiply a class's offered bits at some APs from the next step on."""
+        self.load_scale[self.class_index[class_name], np.asarray(aps, dtype=int)] = factor
+
     # ------------------------------------------------------------------
     def step(self, rate_mbps: np.ndarray) -> TrafficOutcome:
         dt, n, k = self.dt, self.n, self.k
@@ -126,7 +140,7 @@ class MultiClassModel:
         # 1) arrivals
         for c, proc in enumerate(self.arrivals):
             bits, upd = proc.draw(k)
-            bits = bits + self._injected[c]
+            bits = bits * self.load_scale[c] + self._injected[c]
             self.backlog[c] += bits
             self.arrived[c] += bits
             for i in np.flatnonzero(bits > 0):
@@ -148,7 +162,7 @@ class MultiClassModel:
 
         # 3) scheduling (same arithmetic order as the NESXR qoe.py)
         cap_bps = np.maximum(rate_mbps, 0.0) * 1e6
-        guaranteed_bps = self.shares[:, None] * cap_bps[None, :]
+        guaranteed_bps = self.share * cap_bps[None, :]
         alloc = np.minimum(self.backlog, guaranteed_bps * dt)
         if self.work_conserving:
             spare = cap_bps * dt - alloc.sum(axis=0)
