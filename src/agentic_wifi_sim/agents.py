@@ -143,13 +143,16 @@ class ContextualRLScheme(Scheme):
 
     # ---------------------------------------------------------- layer 2: link coordination
     def coordinate(self, t: int, proposal: np.ndarray) -> np.ndarray:
-        """One coordination round: conflict-free links in a shared priority order.
+        """One coordination round in a shared priority order.
 
         The order is a weighted random permutation (higher ``priority_weight`` is
         more likely to go first), drawn from a stream all APs share, so it is fair
-        over time. Each AP keeps the proposed links that no higher-priority
-        coordination neighbour holds; if none is left it keeps the link the
-        fewest of them hold.
+        over time. With ``coordination_rule = "proposal"`` (default) each AP keeps
+        the proposed links that no higher-priority coordination neighbour
+        proposed; if none is left it keeps the link the fewest of them proposed.
+        Only the proposals are exchanged. ``"grant"`` compares against the links
+        already granted to higher-priority neighbours instead (conflict-free, but
+        it needs their grants, which are not messaged).
         """
         a = self.cfg.agents
         size = int(a.link_intent_bytes)
@@ -164,6 +167,22 @@ class ContextualRLScheme(Scheme):
             return proposal  # policy forbids coordination: every AP acts alone
         u = self.prio_rng.random(self.n)
         order = np.argsort(-(np.log(u) / self.priority_weight), kind="stable")
+        if a.coordination_rule == "proposal":
+            # each AP decides alone from the proposals it received and the shared order
+            rank = np.empty(self.n, dtype=int)
+            rank[order] = np.arange(self.n)
+            granted = np.zeros_like(proposal)
+            for i in range(self.n):
+                nb = self.coord_neighbours[i]
+                nb = nb[rank[nb] < rank[i]]
+                held = proposal[nb].sum(axis=0) if len(nb) else np.zeros(self.num_links)
+                g = proposal[i] * (held == 0)
+                if g.sum() == 0:
+                    g = np.zeros(self.num_links, dtype=int)
+                    g[int(np.argmin(held))] = 1
+                granted[i] = g
+            self.coord_changes = getattr(self, "coord_changes", 0) + int((granted != proposal).any(axis=1).sum())
+            return granted
         granted = np.zeros_like(proposal)
         done = np.zeros(self.n, dtype=bool)
         for i in order:

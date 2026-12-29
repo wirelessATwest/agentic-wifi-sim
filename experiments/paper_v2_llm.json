@@ -1,31 +1,33 @@
 {
-  "name": "paper_v2_llm",
-  "preset": "multiclass_fl",
-  "ap_counts": [
-    16
-  ],
-  "overrides": {
-    "num_realizations": 20
+ "name": "paper_v2_llm",
+ "preset": "multiclass_fl",
+ "ap_counts": [
+  16
+ ],
+ "overrides": {
+  "radio.interference_scaling": "nesxr",
+  "agents.coordination_rule": "grant",
+  "num_realizations": 20
+ },
+ "variants": [
+  {
+   "label": "ccrl",
+   "scheme": "ccrl"
   },
-  "variants": [
-    {
-      "label": "ccrl",
-      "scheme": "ccrl"
-    },
-    {
-      "label": "ccrl_bgfix",
-      "scheme": "ccrl_orch",
-      "overrides": {
-        "agents.qos_mode": "static"
-      }
-    },
-    {
-      "label": "ccrl_orch",
-      "scheme": "ccrl_orch"
-    },
-    {
-      "label": "ccrl_llm",
-      "scheme": "ccrl_llm"
-    }
-  ]
+  {
+   "label": "ccrl_bgfix",
+   "scheme": "ccrl_orch",
+   "overrides": {
+    "agents.qos_mode": "static"
+   }
+  },
+  {
+   "label": "ccrl_orch",
+   "scheme": "ccrl_orch"
+  },
+  {
+   "label": "ccrl_llm",
+   "scheme": "ccrl_llm"
+  }
+ ]
 }

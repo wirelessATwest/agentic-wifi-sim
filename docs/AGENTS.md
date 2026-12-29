@@ -67,9 +67,16 @@ Every step, after layer 1 proposes links:
    -82 dBm interference graph used for FRL and the neighbour-min reward).
 2. All APs draw the same random priority order (a weighted random permutation,
    weights from layer 3, all 1 by default), so the order is fair over time.
-3. In that order, each AP keeps the proposed links that no higher-priority
-   coordination neighbour already holds. If none is left, it keeps the link the
-   fewest of them hold.
+3. Each AP keeps the proposed links that no higher-priority coordination
+   neighbour proposed. If none is left, it keeps the link the fewest of them
+   proposed. Every AP decides alone from the proposals it received and the
+   shared order, so the proposals are the only messages
+   (`agents.coordination_rule = "proposal"`, the default).
+
+`coordination_rule = "grant"` instead goes through the order and compares with
+the links already *granted* to higher-priority neighbours. That is conflict-free
+but needs those grants, which are not messaged, so it is kept only for the
+ablation (`paper_v2*.json` used it).
 
 Layer 1 learns from the links actually used. The bytes go through the message
 bus (audit `bytes_link_intent`) and, with `fl_overhead_class`, into the
@@ -100,7 +107,12 @@ and prioritises at most half the APs.
 `agents.qos_mode = "static"` is the **fixed-policy baseline**: best effort loses
 its guaranteed share at every AP from the start, and nothing else changes.
 
-### Final results (new traffic profiles, 500 realizations, 16 APs, paired)
+### Results on the corrected model (`paper_v3*.json`)
+
+Standard SINR, proposal rule, 16 APs in 100x100 m: see the sweep outputs; the
+numbers are added here when the 500-realization sweeps are final.
+
+### Earlier results on the NESXR scaling (`paper_v2*.json`, grant rule, 200x200 m)
 
 `experiments/paper_v2.json`, worst-user QoE: FRL 0.58, CRL (neighbour-min) 0.65,
 FRL / CRL on the wider graph 0.74 / 0.73, `ccrl` 0.81, `ccrl` + fixed policy 0.83,

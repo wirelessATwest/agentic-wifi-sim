@@ -37,6 +37,10 @@ class RadioConfig:
     sta_offset_y_m: float = 10.0  # STA i sits 10 m (in y) from AP i
     num_links: int = 2
     link_width_mhz: float = 40.0
+    # "standard": SINR = P / (N0 + I). "nesxr": interference multiplied by the
+    # link width in MHz, P / (N0 + W * I), as in the NESXR 2026 code (kept only to
+    # reproduce those logs; see docs/MODEL.md)
+    interference_scaling: str = "standard"
     # AP-to-AP received power at or above this joins the interference /
     # collaboration neighbourhood used by FRL.
     neighbour_rssi_threshold_dbm: float = -82.0
@@ -226,6 +230,11 @@ class AgentConfig:
     reward_class_weights: dict[str, float] = field(default_factory=dict)
     # safety floor of the class-policy lever: every QoE class keeps this share
     min_realtime_share: float = 0.05
+    # layer-2 rule: "proposal" drops links that a higher-priority coordination
+    # neighbour proposed (uses only the messages sent); "grant" uses the links
+    # already granted to higher-priority neighbours (needs their grants, which are
+    # not messaged: kept for the ablation)
+    coordination_rule: str = "proposal"
     # operator goal of the intent-aware layer 3 (see INTENTS); events may change it
     intent: str = "balanced"
     # fixed-policy baseline (qos_mode "static"): apply the rule table's policy for
@@ -263,6 +272,8 @@ class AgentConfig:
     def __post_init__(self) -> None:
         if self.llm_mode not in ("cached", "replay", "live"):
             raise ValueError(f"unknown llm_mode {self.llm_mode!r}")
+        if self.coordination_rule not in ("proposal", "grant"):
+            raise ValueError("coordination_rule must be 'proposal' or 'grant'")
         if self.static_policy_intent and self.static_policy_intent not in INTENTS:
             raise ValueError(f"unknown static_policy_intent {self.static_policy_intent!r}")
         if self.intent not in INTENTS:
@@ -465,9 +476,14 @@ MAX_APS_PER_LAYOUT = 16
 NESXR26_AP_COUNTS = (2, 4, 8, 12, 16)
 
 
+NESXR_RADIO = RadioConfig(interference_scaling="nesxr")
+
+
 def nesxr26_config(**overrides: Any) -> SimConfig:
-    """The configuration stated in the NESXR 2026 paper (Table 1)."""
-    return SimConfig().with_overrides(**overrides) if overrides else SimConfig()
+    """The configuration stated in the NESXR 2026 paper (Table 1), with its
+    interference scaling."""
+    base = SimConfig(radio=NESXR_RADIO)
+    return base.with_overrides(**overrides) if overrides else base
 
 
 def nesxr26_frl_log_config(**overrides: Any) -> SimConfig:
@@ -478,7 +494,7 @@ def nesxr26_frl_log_config(**overrides: Any) -> SimConfig:
     a 10 Mbps throughput target and no background traffic. Kept only so those
     logs can be reproduced and compared; do not use for new experiments.
     """
-    base = SimConfig().with_overrides(
+    base = SimConfig(radio=NESXR_RADIO).with_overrides(
         **{
             "traffic.xr_arrival_mbps": 8.0,
             "traffic.bg_arrival_mbps": 0.0,
@@ -614,6 +630,7 @@ def nesxr_as_multiclass_config(**overrides: Any) -> SimConfig:
     """
     t = TrafficConfig()
     base = SimConfig(
+        radio=NESXR_RADIO,
         traffic_model="multiclass",
         multiclass=MultiClassConfig(
             classes=(

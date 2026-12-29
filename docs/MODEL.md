@@ -22,13 +22,18 @@ the NESXR 2026 code it was ported from. Anything not listed here is not modelled
   are `2^L - 1 = 3` actions.
 - Links are assumed usable simultaneously (no shared-radio constraint).
 - Rate (Mbps):
-  `R_i = |l_i| * W * log2(1 + P_i / (N0 + W * I_i))`,
+  `R_i = |l_i| * W * log2(1 + P_i / (N0 + I_i))`,
   `I_i = sum_{j != i} P(STA_i <- AP_j) * (l_i . l_j)`, powers in mW, `N0 = -96 dBm`.
 - This is a Shannon-capacity abstraction. No contention, backoff, retransmissions,
   MCS/rate adaptation or aggregation overhead.
-- **Quirk kept on purpose:** interference is multiplied by `W` (in MHz) but noise
-  is not. That is how the NESXR/MATLAB model defines it. Changing it would change
-  all published numbers, so it stays until we agree to change it deliberately.
+- **NESXR scaling (`radio.interference_scaling = "nesxr"`):** the NESXR 2026
+  code (all four step functions, and its MATLAB origin) computes
+  `P_i / (N0 + W * I_i)`: interference is multiplied by `W` in MHz but noise is
+  not. `N0 = -96 dBm` is already about the thermal noise of a 40 MHz link, so the
+  extra factor (+16 dB on interference) has no physical basis. The default is
+  `"standard"`, `P_i / (N0 + I_i)`, also for foreign interference. The NESXR
+  presets and `experiments/paper_v1.json`, `paper_v2*.json` pin `"nesxr"` so
+  their logs and results reproduce. Decided with Rashid, 2026-12-29.
 
 ## Traffic and QoE (per AP, per 10 ms step)
 

@@ -1,16 +1,59 @@
 {
-  "name": "paper_v1",
-  "preset": "multiclass_fl_placeholder",
-  "ap_counts": [2, 4, 8, 12, 16],
-  "overrides": {"num_realizations": 500},
-  "variants": [
-    {"label": "fixed", "scheme": "fixed"},
-    {"label": "random", "scheme": "random"},
-    {"label": "rl", "scheme": "rl"},
-    {"label": "frl", "scheme": "frl"},
-    {"label": "crl", "scheme": "crl"},
-    {"label": "crl_nmin", "scheme": "crl", "overrides": {"agents.reward": "neighbour_min"}},
-    {"label": "cfl_nmin", "scheme": "cfl", "overrides": {"agents.reward": "neighbour_min"}},
-    {"label": "cfl_orch_nmin", "scheme": "cfl_orch", "overrides": {"agents.reward": "neighbour_min"}}
-  ]
+ "name": "paper_v1",
+ "preset": "multiclass_fl_placeholder",
+ "ap_counts": [
+  2,
+  4,
+  8,
+  12,
+  16
+ ],
+ "overrides": {
+  "radio.interference_scaling": "nesxr",
+  "agents.coordination_rule": "grant",
+  "num_realizations": 500
+ },
+ "variants": [
+  {
+   "label": "fixed",
+   "scheme": "fixed"
+  },
+  {
+   "label": "random",
+   "scheme": "random"
+  },
+  {
+   "label": "rl",
+   "scheme": "rl"
+  },
+  {
+   "label": "frl",
+   "scheme": "frl"
+  },
+  {
+   "label": "crl",
+   "scheme": "crl"
+  },
+  {
+   "label": "crl_nmin",
+   "scheme": "crl",
+   "overrides": {
+    "agents.reward": "neighbour_min"
+   }
+  },
+  {
+   "label": "cfl_nmin",
+   "scheme": "cfl",
+   "overrides": {
+    "agents.reward": "neighbour_min"
+   }
+  },
+  {
+   "label": "cfl_orch_nmin",
+   "scheme": "cfl_orch",
+   "overrides": {
+    "agents.reward": "neighbour_min"
+   }
+  }
+ ]
 }

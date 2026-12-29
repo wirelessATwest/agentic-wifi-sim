@@ -1,0 +1,61 @@
+{
+ "name": "paper_v3_sensitivity",
+ "preset": "multiclass_fl",
+ "ap_counts": [
+  16
+ ],
+ "description": "Sensitivity of paper_v3 at 16 APs: the original 200x200 m area with the standard formula, and the grant-based layer-2 rule at 100x100 m.",
+ "overrides": {
+  "num_realizations": 200
+ },
+ "variants": [
+  {
+   "label": "a200_frl",
+   "scheme": "frl",
+   "overrides": {}
+  },
+  {
+   "label": "a200_frl_t90",
+   "scheme": "frl",
+   "overrides": {
+    "radio.neighbour_rssi_threshold_dbm": -90.0
+   }
+  },
+  {
+   "label": "a200_crl_nmin_t90",
+   "scheme": "crl",
+   "overrides": {
+    "agents.reward": "neighbour_min",
+    "radio.neighbour_rssi_threshold_dbm": -90.0
+   }
+  },
+  {
+   "label": "a200_ccrl",
+   "scheme": "ccrl",
+   "overrides": {}
+  },
+  {
+   "label": "a200_ccrl_orch",
+   "scheme": "ccrl_orch",
+   "overrides": {}
+  },
+  {
+   "label": "a100_ccrl_grant",
+   "scheme": "ccrl",
+   "overrides": {
+    "radio.area_x_m": 100.0,
+    "radio.area_y_m": 100.0,
+    "agents.coordination_rule": "grant"
+   }
+  },
+  {
+   "label": "a100_ccrl_orch_grant",
+   "scheme": "ccrl_orch",
+   "overrides": {
+    "radio.area_x_m": 100.0,
+    "radio.area_y_m": 100.0,
+    "agents.coordination_rule": "grant"
+   }
+  }
+ ]
+}

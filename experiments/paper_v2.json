@@ -1,76 +1,78 @@
 {
-  "name": "paper_v2",
-  "preset": "multiclass_fl",
-  "ap_counts": [
-    2,
-    4,
-    8,
-    12,
-    16
-  ],
-  "overrides": {
-    "num_realizations": 500
+ "name": "paper_v2",
+ "preset": "multiclass_fl",
+ "ap_counts": [
+  2,
+  4,
+  8,
+  12,
+  16
+ ],
+ "overrides": {
+  "radio.interference_scaling": "nesxr",
+  "agents.coordination_rule": "grant",
+  "num_realizations": 500
+ },
+ "variants": [
+  {
+   "label": "fixed",
+   "scheme": "fixed"
   },
-  "variants": [
-    {
-      "label": "fixed",
-      "scheme": "fixed"
-    },
-    {
-      "label": "random",
-      "scheme": "random"
-    },
-    {
-      "label": "rl",
-      "scheme": "rl"
-    },
-    {
-      "label": "frl",
-      "scheme": "frl"
-    },
-    {
-      "label": "frl_t90",
-      "scheme": "frl",
-      "overrides": {
-        "radio.neighbour_rssi_threshold_dbm": -90.0
-      }
-    },
-    {
-      "label": "crl_nmin",
-      "scheme": "crl",
-      "overrides": {
-        "agents.reward": "neighbour_min"
-      }
-    },
-    {
-      "label": "crl_nmin_t90",
-      "scheme": "crl",
-      "overrides": {
-        "agents.reward": "neighbour_min",
-        "radio.neighbour_rssi_threshold_dbm": -90.0
-      }
-    },
-    {
-      "label": "cfl_nmin",
-      "scheme": "cfl",
-      "overrides": {
-        "agents.reward": "neighbour_min"
-      }
-    },
-    {
-      "label": "ccrl",
-      "scheme": "ccrl"
-    },
-    {
-      "label": "ccrl_bgfix",
-      "scheme": "ccrl_orch",
-      "overrides": {
-        "agents.qos_mode": "static"
-      }
-    },
-    {
-      "label": "ccrl_orch",
-      "scheme": "ccrl_orch"
-    }
-  ]
+  {
+   "label": "random",
+   "scheme": "random"
+  },
+  {
+   "label": "rl",
+   "scheme": "rl"
+  },
+  {
+   "label": "frl",
+   "scheme": "frl"
+  },
+  {
+   "label": "frl_t90",
+   "scheme": "frl",
+   "overrides": {
+    "radio.neighbour_rssi_threshold_dbm": -90.0
+   }
+  },
+  {
+   "label": "crl_nmin",
+   "scheme": "crl",
+   "overrides": {
+    "agents.reward": "neighbour_min"
+   }
+  },
+  {
+   "label": "crl_nmin_t90",
+   "scheme": "crl",
+   "overrides": {
+    "agents.reward": "neighbour_min",
+    "radio.neighbour_rssi_threshold_dbm": -90.0
+   }
+  },
+  {
+   "label": "cfl_nmin",
+   "scheme": "cfl",
+   "overrides": {
+    "agents.reward": "neighbour_min"
+   }
+  },
+  {
+   "label": "ccrl",
+   "scheme": "ccrl"
+  },
+  {
+   "label": "ccrl_bgfix",
+   "scheme": "ccrl_orch",
+   "overrides": {
+    "agents.qos_mode": "static"
+   }
+  },
+  {
+   "label": "ccrl_orch",
+   "scheme": "ccrl_orch"
+  }
+ ]
 }

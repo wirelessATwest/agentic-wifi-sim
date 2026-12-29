@@ -1,53 +1,25 @@
 {
- "name": "paper_v2_intent",
+ "name": "paper_v3_intent_nominal",
  "preset": "multiclass_fl",
  "ap_counts": [
   16
  ],
- "description": "Operator intents at busy hour (all loads x1.5): fixed policies vs intent-aware layer 3. Label = intent:policy. fixed_sla is a reference policy for the bg_sla intent, which the rule table does not cover.",
+ "description": "Same as paper_v2_intent at nominal load.",
  "overrides": {
-  "num_realizations": 200,
-  "events": [
-   {
-    "step": 1,
-    "kind": "traffic_scale",
-    "class_name": "xr",
-    "factor": 1.5,
-    "ap_fraction": 1.0
-   },
-   {
-    "step": 1,
-    "kind": "traffic_scale",
-    "class_name": "dt",
-    "factor": 1.5,
-    "ap_fraction": 1.0
-   },
-   {
-    "step": 1,
-    "kind": "traffic_scale",
-    "class_name": "ai",
-    "factor": 1.5,
-    "ap_fraction": 1.0
-   },
-   {
-    "step": 1,
-    "kind": "traffic_scale",
-    "class_name": "bg",
-    "factor": 1.5,
-    "ap_fraction": 1.0
-   }
-  ]
+  "radio.area_x_m": 100.0,
+  "radio.area_y_m": 100.0,
+  "num_realizations": 100
  },
  "variants": [
   {
-   "label": "balanced:none",
+   "label": "balanced.none",
    "scheme": "ccrl",
    "overrides": {
     "agents.intent": "balanced"
    }
   },
   {
-   "label": "balanced:fixed_bg0",
+   "label": "balanced.fixed_bg0",
    "scheme": "ccrl_orch",
    "overrides": {
     "agents.intent": "balanced",
@@ -55,7 +27,7 @@
    }
   },
   {
-   "label": "balanced:fixed_xr",
+   "label": "balanced.fixed_xr",
    "scheme": "ccrl_orch",
    "overrides": {
     "agents.intent": "balanced",
@@ -64,7 +36,7 @@
    }
   },
   {
-   "label": "balanced:fixed_dt",
+   "label": "balanced.fixed_dt",
    "scheme": "ccrl_orch",
    "overrides": {
     "agents.intent": "balanced",
@@ -73,7 +45,7 @@
    }
   },
   {
-   "label": "balanced:fixed_ai",
+   "label": "balanced.fixed_ai",
    "scheme": "ccrl_orch",
    "overrides": {
     "agents.intent": "balanced",
@@ -82,7 +54,7 @@
    }
   },
   {
-   "label": "balanced:fixed_sla",
+   "label": "balanced.fixed_sla",
    "scheme": "ccrl_orch",
    "overrides": {
     "agents.intent": "balanced",
@@ -103,28 +75,28 @@
    }
   },
   {
-   "label": "balanced:orch",
+   "label": "balanced.orch",
    "scheme": "ccrl_orch",
    "overrides": {
     "agents.intent": "balanced"
    }
   },
   {
-   "label": "balanced:intent_rules",
+   "label": "balanced.intent_rules",
    "scheme": "ccrl_intent",
    "overrides": {
     "agents.intent": "balanced"
    }
   },
   {
-   "label": "xr:none",
+   "label": "xr.none",
    "scheme": "ccrl",
    "overrides": {
     "agents.intent": "xr"
    }
   },
   {
-   "label": "xr:fixed_bg0",
+   "label": "xr.fixed_bg0",
    "scheme": "ccrl_orch",
    "overrides": {
     "agents.intent": "xr",
@@ -132,7 +104,7 @@
    }
   },
   {
-   "label": "xr:fixed_xr",
+   "label": "xr.fixed_xr",
    "scheme": "ccrl_orch",
    "overrides": {
     "agents.intent": "xr",
@@ -141,7 +113,7 @@
    }
   },
   {
-   "label": "xr:fixed_dt",
+   "label": "xr.fixed_dt",
    "scheme": "ccrl_orch",
    "overrides": {
     "agents.intent": "xr",
@@ -150,7 +122,7 @@
    }
   },
   {
-   "label": "xr:fixed_ai",
+   "label": "xr.fixed_ai",
    "scheme": "ccrl_orch",
    "overrides": {
     "agents.intent": "xr",
@@ -159,7 +131,7 @@
    }
   },
   {
-   "label": "xr:fixed_sla",
+   "label": "xr.fixed_sla",
    "scheme": "ccrl_orch",
    "overrides": {
     "agents.intent": "xr",
@@ -180,28 +152,28 @@
    }
   },
   {
-   "label": "xr:orch",
+   "label": "xr.orch",
    "scheme": "ccrl_orch",
    "overrides": {
     "agents.intent": "xr"
    }
   },
   {
-   "label": "xr:intent_rules",
+   "label": "xr.intent_rules",
    "scheme": "ccrl_intent",
    "overrides": {
     "agents.intent": "xr"
    }
   },
   {
-   "label": "dt:none",
+   "label": "dt.none",
    "scheme": "ccrl",
    "overrides": {
     "agents.intent": "dt"
    }
   },
   {
-   "label": "dt:fixed_bg0",
+   "label": "dt.fixed_bg0",
    "scheme": "ccrl_orch",
    "overrides": {
     "agents.intent": "dt",
@@ -209,7 +181,7 @@
    }
   },
   {
-   "label": "dt:fixed_xr",
+   "label": "dt.fixed_xr",
    "scheme": "ccrl_orch",
    "overrides": {
     "agents.intent": "dt",
@@ -218,7 +190,7 @@
    }
   },
   {
-   "label": "dt:fixed_dt",
+   "label": "dt.fixed_dt",
    "scheme": "ccrl_orch",
    "overrides": {
     "agents.intent": "dt",
@@ -227,7 +199,7 @@
    }
   },
   {
-   "label": "dt:fixed_ai",
+   "label": "dt.fixed_ai",
    "scheme": "ccrl_orch",
    "overrides": {
     "agents.intent": "dt",
@@ -236,7 +208,7 @@
    }
   },
   {
-   "label": "dt:fixed_sla",
+   "label": "dt.fixed_sla",
    "scheme": "ccrl_orch",
    "overrides": {
     "agents.intent": "dt",
@@ -257,28 +229,28 @@
    }
   },
   {
-   "label": "dt:orch",
+   "label": "dt.orch",
    "scheme": "ccrl_orch",
    "overrides": {
     "agents.intent": "dt"
    }
   },
   {
-   "label": "dt:intent_rules",
+   "label": "dt.intent_rules",
    "scheme": "ccrl_intent",
    "overrides": {
     "agents.intent": "dt"
    }
   },
   {
-   "label": "ai:none",
+   "label": "ai.none",
    "scheme": "ccrl",
    "overrides": {
     "agents.intent": "ai"
    }
   },
   {
-   "label": "ai:fixed_bg0",
+   "label": "ai.fixed_bg0",
    "scheme": "ccrl_orch",
    "overrides": {
     "agents.intent": "ai",
@@ -286,7 +258,7 @@
    }
   },
   {
-   "label": "ai:fixed_xr",
+   "label": "ai.fixed_xr",
    "scheme": "ccrl_orch",
    "overrides": {
     "agents.intent": "ai",
@@ -295,7 +267,7 @@
    }
   },
   {
-   "label": "ai:fixed_dt",
+   "label": "ai.fixed_dt",
    "scheme": "ccrl_orch",
    "overrides": {
     "agents.intent": "ai",
@@ -304,7 +276,7 @@
    }
   },
   {
-   "label": "ai:fixed_ai",
+   "label": "ai.fixed_ai",
    "scheme": "ccrl_orch",
    "overrides": {
     "agents.intent": "ai",
@@ -313,7 +285,7 @@
    }
   },
   {
-   "label": "ai:fixed_sla",
+   "label": "ai.fixed_sla",
    "scheme": "ccrl_orch",
    "overrides": {
     "agents.intent": "ai",
@@ -334,28 +306,28 @@
    }
   },
   {
-   "label": "ai:orch",
+   "label": "ai.orch",
    "scheme": "ccrl_orch",
    "overrides": {
     "agents.intent": "ai"
    }
   },
   {
-   "label": "ai:intent_rules",
+   "label": "ai.intent_rules",
    "scheme": "ccrl_intent",
    "overrides": {
     "agents.intent": "ai"
    }
   },
   {
-   "label": "bg_sla:none",
+   "label": "bg_sla.none",
    "scheme": "ccrl",
    "overrides": {
     "agents.intent": "bg_sla"
    }
   },
   {
-   "label": "bg_sla:fixed_bg0",
+   "label": "bg_sla.fixed_bg0",
    "scheme": "ccrl_orch",
    "overrides": {
     "agents.intent": "bg_sla",
@@ -363,7 +335,7 @@
    }
   },
   {
-   "label": "bg_sla:fixed_xr",
+   "label": "bg_sla.fixed_xr",
    "scheme": "ccrl_orch",
    "overrides": {
     "agents.intent": "bg_sla",
@@ -372,7 +344,7 @@
    }
   },
   {
-   "label": "bg_sla:fixed_dt",
+   "label": "bg_sla.fixed_dt",
    "scheme": "ccrl_orch",
    "overrides": {
     "agents.intent": "bg_sla",
@@ -381,7 +353,7 @@
    }
   },
   {
-   "label": "bg_sla:fixed_ai",
+   "label": "bg_sla.fixed_ai",
    "scheme": "ccrl_orch",
    "overrides": {
     "agents.intent": "bg_sla",
@@ -390,7 +362,7 @@
    }
   },
   {
-   "label": "bg_sla:fixed_sla",
+   "label": "bg_sla.fixed_sla",
    "scheme": "ccrl_orch",
    "overrides": {
     "agents.intent": "bg_sla",
@@ -411,14 +383,14 @@
    }
   },
   {
-   "label": "bg_sla:orch",
+   "label": "bg_sla.orch",
    "scheme": "ccrl_orch",
    "overrides": {
     "agents.intent": "bg_sla"
    }
   },
   {
-   "label": "bg_sla:intent_rules",
+   "label": "bg_sla.intent_rules",
    "scheme": "ccrl_intent",
    "overrides": {
     "agents.intent": "bg_sla"

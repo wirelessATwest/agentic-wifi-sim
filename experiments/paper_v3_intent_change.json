@@ -1,11 +1,13 @@
 {
- "name": "paper_v2_intent_change",
+ "name": "paper_v3_intent_change",
  "preset": "multiclass_fl",
  "ap_counts": [
   16
  ],
  "description": "The operator's intent changes at busy hour: balanced, then xr at step 400, then ai at step 700. Scored with post_event_intent_qoe (steps 400-1000, each step under the intent active then).",
  "overrides": {
+  "radio.area_x_m": 100.0,
+  "radio.area_y_m": 100.0,
   "num_realizations": 200,
   "events": [
    {
