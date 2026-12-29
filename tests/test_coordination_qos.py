@@ -114,3 +114,10 @@ def test_foreign_aps_and_sta_moves_change_rates_from_the_event_on():
             assert (a[39:] <= b[39:] + 1e-9).all()  # only adds interference
     res = run_scheme("ccrl", base.with_overrides(events=(EventConfig(step=40, kind="foreign_aps"),)))
     assert "post_event_qoe" in res.per_ap_mean
+
+
+def test_unlearned_coordination_ablations_send_only_link_intents():
+    for name in ("coord_all", "coord_random"):
+        res = run_scheme(name, CFG, realizations=[0])
+        assert res.audit["bytes_link_intent"][0] > 0
+        assert res.audit["bytes_qoe_summary"][0] == 0 and res.audit["bytes_model_update"][0] == 0

@@ -325,6 +325,42 @@ class CoordinatedOrchestratedScheme(ContextualRLScheme):
 
 # ---------------------------------------------------------------- layer 3
 
+class _UnlearnedCoordinatedScheme(ContextualRLScheme):
+    """Layer-1 ablation: layer 2 link coordination over proposals that are not
+    learned. Nothing learns, so no QoE messages are exchanged."""
+
+    coordinated = True
+
+    def propose(self, t: int) -> np.ndarray:  # pragma: no cover - interface
+        raise NotImplementedError
+
+    def select(self, t: int) -> np.ndarray:
+        self.links = self.coordinate(t, self.propose(t))
+        return self.links.copy()
+
+    def learn(self, t: int, obs: Observation) -> None:
+        pass
+
+
+class CoordinatedAllLinksScheme(_UnlearnedCoordinatedScheme):
+    """Every AP always proposes every link; layer 2 resolves the conflicts."""
+
+    name = "coord_all"
+
+    def propose(self, t: int) -> np.ndarray:
+        return np.ones((self.n, self.num_links), dtype=int)
+
+
+class CoordinatedRandomScheme(_UnlearnedCoordinatedScheme):
+    """Every AP proposes a random non-empty link set; layer 2 resolves the conflicts."""
+
+    name = "coord_random"
+
+    def propose(self, t: int) -> np.ndarray:
+        draw = lambda k: self.rng.randint(0, 2, size=k)  # noqa: E731
+        return np.array([_draw_nonempty(draw, self.num_links) for _ in range(self.n)])
+
+
 @dataclass(frozen=True)
 class Directive:
     step: int
@@ -704,6 +740,8 @@ SCHEMES.update({
     "ccrl": CoordinatedRLScheme,
     "ccrl_orch": CoordinatedOrchestratedScheme,
     "ccrl_intent": IntentOrchestratedScheme,
+    "coord_all": CoordinatedAllLinksScheme,
+    "coord_random": CoordinatedRandomScheme,
     "crl": ContextualRLScheme,
     "cfl": FederatedContextualScheme,
     "cfl_orch": OrchestratedFederatedScheme,
