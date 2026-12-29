@@ -53,6 +53,7 @@ VS_APS = [
     ("mean_jain_qoe", "Jain's fairness index of QoE", "jain_qoe_vs_aps", None),
     ("mean_xr_delay_ms", "Mean XR delay (ms)", "xr_delay_vs_aps", None),
     ("mean_worst_dt_aoi_ms", "Worst-user digital-twin AoI (ms)", "dt_aoi_vs_aps", None),
+    ("mean_dt_deadline_miss_ratio", "Digital-twin deadline miss ratio", "dt_deadline_miss_vs_aps", None),
     ("mean_ai_deadline_miss_ratio", "AI-service deadline miss ratio", "ai_deadline_miss_vs_aps", None),
     ("mean_worst_post_event_qoe", "Worst-user QoE after the first change", "post_event_worst_qoe_vs_aps", (0, 1.02)),
     ("mean_bytes_delivered", "Coordination traffic per realization (bytes)", "coordination_bytes_vs_aps", None),
