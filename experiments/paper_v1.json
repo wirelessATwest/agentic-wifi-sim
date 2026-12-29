@@ -1,6 +1,6 @@
 {
   "name": "paper_v1",
-  "preset": "multiclass_fl",
+  "preset": "multiclass_fl_placeholder",
   "ap_counts": [2, 4, 8, 12, 16],
   "overrides": {"num_realizations": 500},
   "variants": [

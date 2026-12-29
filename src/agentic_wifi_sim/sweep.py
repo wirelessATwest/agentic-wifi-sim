@@ -21,11 +21,24 @@ from typing import Any
 
 import numpy as np
 
-from .config import SimConfig, multiclass_config, multiclass_fl_config, nesxr26_config
+from .config import (
+    SimConfig,
+    multiclass_config,
+    multiclass_fl_config,
+    multiclass_fl_lidar_config,
+    multiclass_fl_placeholder_config,
+    nesxr26_config,
+)
 from .io import save_result, write_manifest, write_overall_summary
 from .runner import RunResult, run_scheme
 
-PRESETS = {"nesxr26": nesxr26_config, "multiclass": multiclass_config, "multiclass_fl": multiclass_fl_config}
+PRESETS = {
+    "nesxr26": nesxr26_config,
+    "multiclass": multiclass_config,
+    "multiclass_fl": multiclass_fl_config,
+    "multiclass_fl_lidar": multiclass_fl_lidar_config,
+    "multiclass_fl_placeholder": multiclass_fl_placeholder_config,
+}
 
 
 @dataclass(frozen=True)
