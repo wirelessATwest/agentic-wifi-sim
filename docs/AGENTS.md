@@ -10,6 +10,8 @@ model updates over the air).
 | `crl` | contextual bandit on local state | none | none |
 | `cfl` | contextual bandit | FedAvg of model parameters with neighbours | none |
 | `cfl_orch` | contextual bandit | FedAvg | rule-based |
+| `ccrl` | contextual bandit | link coordination | none |
+| `ccrl_orch` | contextual bandit | link coordination | QoS orchestrator |
 
 For comparison: `rl` is a context-free bandit, and `frl` (FeMLA) shares scalar
 QoE metrics, not parameters.
@@ -47,7 +49,79 @@ Privacy here means *data minimisation by policy*. Model updates can still leak
 information. There is no secure aggregation or differential privacy yet, so
 don't claim formal privacy.
 
-## Layer 3: orchestrator
+### Why FedAvg does not help here
+
+With 2 links, neighbouring APs do best when they pick *different* links: it is
+an anti-coordination problem. FedAvg pulls neighbours' value models towards the
+same preferences, so it cannot help and the federation interval (the old L3
+lever) does not matter. In the 2–16 AP sweeps (`experiments/paper_v1.json`)
+`cfl` adds +0.01 ± 0.01 worst-user QoE over `crl` at 16 APs.
+
+## Layer 2: link coordination (`ccrl`)
+
+Every step, after layer 1 proposes links:
+
+1. Each AP sends its proposal (`link_intent`, `agents.link_intent_bytes` per
+   neighbour) to its **coordination neighbours**: the APs whose beacons it hears at
+   or above `agents.coordination_rssi_dbm` (default -90 dBm, wider than the
+   -82 dBm interference graph used for FRL and the neighbour-min reward).
+2. All APs draw the same random priority order (a weighted random permutation,
+   weights from layer 3, all 1 by default), so the order is fair over time.
+3. In that order, each AP keeps the proposed links that no higher-priority
+   coordination neighbour already holds. If none is left, it keeps the link the
+   fewest of them hold.
+
+Layer 1 learns from the links actually used. The bytes go through the message
+bus (audit `bytes_link_intent`) and, with `fl_overhead_class`, into the
+overhead traffic class. If the policy does not allow `link_intent`, `ccrl` is
+exactly `crl`. The abstraction is one coordination round per step, as a
+multi-AP coordination exchange would provide. It does not model the latency of
+that exchange.
+
+Ordering by QoE (worst AP first, every step) was tried and did worse than the
+fair random order: it locks the same APs out of their links.
+
+## Layer 3: QoS orchestrator (`ccrl_orch`)
+
+Every `orchestrator_interval_steps`, from each AP's mean QoE over the window:
+
+- **protect** APs below `qos_alarm_qoe` (default 0.8, at most half the APs):
+  `set_class_share` lowers the guaranteed share of the `throttle_classes`
+  (default `bg`) to `throttled_share` there (the scheduler is work conserving,
+  so best effort still gets spare capacity), and `set_priority` raises their
+  coordination weight to `protect_priority_weight`;
+- **re-explore** at APs whose QoE dropped by `qoe_drop_alarm` or more;
+- **release** protected APs once they are above `qos_restore_qoe`.
+
+The validator only lets layer 3 *lower* a best-effort share (never raise one,
+never touch XR, DT or AI), bounds the priority weight by `max_priority_weight`
+and prioritises at most half the APs.
+
+`agents.qos_mode = "static"` is the **fixed-policy baseline**: best effort loses
+its guaranteed share at every AP from the start, and nothing else changes.
+
+### What the ablations show (placeholder traffic, 16 APs, paired over realizations)
+
+- `ccrl` vs `crl` with neighbour-min reward: worst-user QoE 0.74 vs 0.49. Even
+  when FRL and CRL get the same wider neighbour graph (0.59, 0.61), `ccrl` adds
+  +0.14 ± 0.03.
+- `ccrl_orch` vs `ccrl`: +0.04 ± 0.01, digital-twin worst AoI 300 → 166 ms.
+  Most of it is the best-effort throttling, and the fixed policy gets the same
+  (`ccrl_orch` vs fixed policy: -0.006 ± 0.006). Only the priority part,
+  +0.011 ± 0.005, is something a fixed setting cannot do.
+- Under strong changes (scenario events below) this does not change: layer 3
+  matches the fixed policy, and re-exploration adds nothing, because layer 1
+  re-learns through its value updates.
+
+## Scenario events
+
+`SimConfig.events` (see `EventConfig`) change the network during a realization,
+identically for every scheme: `traffic_scale` (a class's load ×`factor` at a
+hotspot of APs), `foreign_aps` (an unmanaged neighbouring network switches on)
+and `sta_move` (users move up to `distance_m` from their AP). Runs with events
+also report `post_event_qoe`. Example: `experiments/paper_v2_dynamic.json`.
+
+## Layer 3: orchestrator (`cfl_orch`)
 
 Every `agents.orchestrator_interval_steps` it reads the network-level QoE of the
 last window and issues **directives**:

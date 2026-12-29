@@ -76,15 +76,23 @@ def path_loss_db(distance_m: np.ndarray, radio: RadioConfig) -> np.ndarray:
     return radio.pl0_db + 10.0 * radio.pl_gamma * np.log10(d) + radio.pl_k * radio.pl_w * d
 
 
-def build_topology(ap_xy_m: np.ndarray, radio: RadioConfig) -> Topology:
+def build_topology(ap_xy_m: np.ndarray, radio: RadioConfig, sta_xy_m: np.ndarray | None = None) -> Topology:
     ap_xy_m = np.asarray(ap_xy_m, dtype=float)
-    sta_xy_m = ap_xy_m + np.array([0.0, radio.sta_offset_y_m])
+    if sta_xy_m is None:
+        sta_xy_m = ap_xy_m + np.array([0.0, radio.sta_offset_y_m])
+    sta_xy_m = np.asarray(sta_xy_m, dtype=float)
     nodes = np.vstack([ap_xy_m, sta_xy_m])
     diff = nodes[:, None, :] - nodes[None, :, :]
     dist = np.sqrt(diff[..., 0] * diff[..., 0] + diff[..., 1] * diff[..., 1])
     rx = radio.tx_power_dbm - path_loss_db(dist, radio)
     rx[~np.isfinite(rx)] = 0.0
     return Topology(ap_xy_m=ap_xy_m, sta_xy_m=sta_xy_m, rx_power_dbm=rx)
+
+
+def rx_power_dbm_at(points_xy_m: np.ndarray, tx_xy_m: np.ndarray, radio: RadioConfig) -> np.ndarray:
+    """``[i, f]`` = power (dBm) at point i from a transmitter at ``tx_xy_m[f]``."""
+    diff = np.asarray(points_xy_m, float)[:, None, :] - np.asarray(tx_xy_m, float)[None, :, :]
+    return radio.tx_power_dbm - path_loss_db(np.sqrt((diff ** 2).sum(axis=-1)), radio)
 
 
 def topology_for(cfg: SimConfig, layouts: np.ndarray, realization: int) -> Topology:

@@ -206,7 +206,11 @@ class AgentConfig:
     fed_interval_steps: int = 50  # FedAvg every K steps (cfl, cfl_orch)
     bytes_per_param: int = 4  # float32 model parameters on the air
     # message kinds an AP may send; anything else is refused and logged
-    allowed_messages: tuple[str, ...] = ("model_update", "qoe_summary")
+    allowed_messages: tuple[str, ...] = ("model_update", "qoe_summary", "link_intent")
+    # ---- layer 2: link coordination (ccrl, ccrl_orch)
+    # APs heard at or above this power coordinate their link choices every step
+    coordination_rssi_dbm: float = -90.0
+    link_intent_bytes: int = 2  # link bitmap + priority token per neighbour per step
     # traffic class that carries federation traffic ("" = account only, no airtime)
     fl_overhead_class: str = ""
     # ---- layer 3: rule-based orchestrator (cfl_orch)
@@ -216,6 +220,17 @@ class AgentConfig:
     qoe_alarm_threshold: float = 0.5  # worst-user QoE below this triggers action
     exploration_boost: float = 0.3  # epsilon given to APs flagged by the orchestrator
     exploration_boost_steps: int = 50
+    # ---- layer 3: QoS orchestrator (ccrl_orch)
+    # "adaptive": protect APs while their QoE is low; "static": throttle the
+    # best-effort classes at every AP from the start (the fixed-policy baseline)
+    qos_mode: str = "adaptive"
+    qos_alarm_qoe: float = 0.8  # an AP below this gets protection
+    qos_restore_qoe: float = 0.95  # a protected AP above this gets its defaults back
+    qoe_drop_alarm: float = 0.1  # a window-to-window QoE drop this large triggers re-exploration
+    throttle_classes: tuple[str, ...] = ("bg",)  # best-effort classes layer 3 may throttle
+    throttled_share: float = 0.0  # guaranteed share of a throttled class (work conserving: spare still flows)
+    protect_priority_weight: float = 2.0  # coordination priority weight of protected APs
+    max_priority_weight: float = 4.0
     # ---- layer 3: LLM orchestrator (cfl_llm)
     operator_intent: str = (
         "Maximise worst-user QoE across all APs. Keep digital-twin data fresh and "
@@ -234,12 +249,55 @@ class AgentConfig:
     def __post_init__(self) -> None:
         if self.llm_mode not in ("cached", "replay", "live"):
             raise ValueError(f"unknown llm_mode {self.llm_mode!r}")
+        if self.qos_mode not in ("adaptive", "static"):
+            raise ValueError(f"unknown qos_mode {self.qos_mode!r}")
+        if not 0.0 <= self.throttled_share <= 1.0:
+            raise ValueError("throttled_share must be in [0, 1]")
+        if not 1.0 <= self.protect_priority_weight <= self.max_priority_weight:
+            raise ValueError("need 1 <= protect_priority_weight <= max_priority_weight")
         if self.reward not in ("local", "neighbour_min"):
             raise ValueError(f"unknown agent reward {self.reward!r}")
         if not (1 <= self.min_fed_interval_steps <= self.fed_interval_steps <= self.max_fed_interval_steps):
             raise ValueError("need 1 <= min_fed_interval <= fed_interval <= max_fed_interval")
         if self.learning_rate <= 0:
             raise ValueError("learning_rate must be positive")
+
+
+@dataclass(frozen=True)
+class EventConfig:
+    """A change during a realization, applied at the start of ``step``.
+
+    Kinds (all random choices come from an event-only stream, so every scheme
+    sees the same change):
+
+    * ``traffic_scale``: from ``step`` on, the offered bits of class
+      ``class_name`` are multiplied by ``factor`` at a *hotspot*: a random AP and
+      its strongest-heard neighbours, ``ap_fraction`` of all APs (at least one).
+    * ``foreign_aps``: ``count`` APs of a neighbouring, unmanaged network switch
+      on at random positions. Each keeps a random non-empty link subset and
+      transmits all the time. Managed agents cannot coordinate with them.
+    * ``sta_move``: ``ap_fraction`` of the STAs move to a random point up to
+      ``distance_m`` from their AP.
+
+    Realizations with events also report ``post_event_qoe``: QoE averaged over
+    the steps from the first event on.
+    """
+
+    step: int
+    kind: str = "traffic_scale"
+    class_name: str = "bg"
+    factor: float = 3.0
+    ap_fraction: float = 0.25
+    count: int = 4
+    distance_m: float = 30.0
+
+    def __post_init__(self) -> None:
+        if self.kind not in ("traffic_scale", "foreign_aps", "sta_move"):
+            raise ValueError(f"unknown event kind {self.kind!r}")
+        if self.step < 1 or self.factor < 0 or not 0 < self.ap_fraction <= 1:
+            raise ValueError("event needs step >= 1, factor >= 0 and 0 < ap_fraction <= 1")
+        if self.count < 1 or self.distance_m <= 0:
+            raise ValueError("event needs count >= 1 and distance_m > 0")
 
 
 @dataclass(frozen=True)
@@ -256,6 +314,7 @@ class SimConfig:
     traffic_model: str = "nesxr"
     multiclass: MultiClassConfig = field(default_factory=MultiClassConfig)
     agents: AgentConfig = field(default_factory=AgentConfig)
+    events: tuple[EventConfig, ...] = ()  # scenario changes during a realization (multiclass only)
 
     def __post_init__(self) -> None:
         if self.num_aps < 1:
@@ -277,6 +336,13 @@ class SimConfig:
             raise ValueError(f"unknown traffic_model {self.traffic_model!r}")
         if self.traffic_model == "multiclass" and not self.multiclass.classes:
             raise ValueError("multiclass traffic needs at least one class")
+        # events may be given as dicts (experiment files, --set)
+        object.__setattr__(self, "events", tuple(e if isinstance(e, EventConfig) else EventConfig(**e) for e in self.events))
+        if self.events and self.traffic_model != "multiclass":
+            raise ValueError("events need traffic_model='multiclass'")
+        for e in self.events:
+            if e.kind == "traffic_scale" and e.class_name not in [c.name for c in self.multiclass.classes]:
+                raise ValueError(f"event class {e.class_name!r} is not a traffic class")
         fl = self.agents.fl_overhead_class
         if fl and fl not in [c.name for c in self.multiclass.classes]:
             raise ValueError(f"fl_overhead_class {fl!r} is not a multiclass traffic class")
@@ -315,13 +381,15 @@ class SimConfig:
         mc_d["classes"] = tuple(ClassConfig(**c) for c in mc_d.get("classes", ()))
         multiclass = MultiClassConfig(**mc_d)
         ag_d = dict(data.pop("agents", {}))
-        if "allowed_messages" in ag_d:
-            ag_d["allowed_messages"] = tuple(ag_d["allowed_messages"])
+        for key in ("allowed_messages", "throttle_classes"):
+            if key in ag_d:
+                ag_d[key] = tuple(ag_d[key])
         agents = AgentConfig(**ag_d)
         known = {f.name for f in fields(cls)}
         unknown = set(data) - known
         if unknown:
             raise ValueError(f"unknown config keys: {sorted(unknown)}")
+        data["events"] = tuple(e if isinstance(e, EventConfig) else EventConfig(**e) for e in data.get("events", ()))
         return cls(radio=radio, traffic=traffic, learning=learning, multiclass=multiclass, agents=agents, **data)
 
     def save_json(self, path: str | Path) -> None:

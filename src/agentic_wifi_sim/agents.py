@@ -14,6 +14,16 @@ Schemes registered here:
 * ``cfl_orch``: ``cfl`` with the rule-based layer-3 orchestrator, the baseline
   for the LLM orchestrator.
 * ``cfl_llm``: ``cfl`` with the LLM orchestrator. Same directives, same validator.
+* ``ccrl``: ``crl`` plus **link coordination** at layer 2. Every step each AP
+  sends its proposed links (``link_intent``) to the APs it hears above
+  ``coordination_rssi_dbm``. In a shared random priority order, an AP drops a
+  proposed link that a higher-priority coordination neighbour already holds
+  (keeping at least one link). This turns the neighbours' independent choices
+  into a joint, conflict-free assignment, as multi-AP coordination does.
+* ``ccrl_orch``: ``ccrl`` with the **QoS orchestrator** at layer 3: it protects
+  APs whose QoE is low (throttle best-effort traffic there, raise their
+  coordination priority), re-opens exploration where QoE suddenly drops, and
+  hands defaults back once an AP is healthy.
 
 Agents only see their own observation row; anything shared goes through the
 message bus and is logged.
@@ -70,6 +80,7 @@ class ContextualRLScheme(Scheme):
     name = "crl"
     federated = False
     orchestrated = False
+    coordinated = False
 
     def reset(self, realization: int, neighbour_mask: np.ndarray) -> None:
         super().reset(realization, neighbour_mask)
@@ -90,8 +101,21 @@ class ContextualRLScheme(Scheme):
         self._pending_overhead = np.zeros(self.n)
         self.neighbours = [np.flatnonzero(neighbour_mask[k]) for k in range(self.n)]
         self.reward_mode = a.reward  # layer 3 may switch it
+        self.priority_weight = np.ones(self.n)  # layer 3 may raise it for protected APs
+        self.traffic = None
+        self.coord_bus = None
+        if self.coordinated:
+            self.prio_rng = np.random.default_rng([self.cfg.seed, realization, 0xC00D])
         if self.orchestrated:
             self.orchestrator = self.make_orchestrator()
+
+    def attach(self, topo, traffic) -> None:
+        self.traffic = traffic
+        if self.coordinated:
+            # who an AP coordinates with: the APs whose beacons it hears strongly enough
+            mask = topo.neighbour_mask(self.cfg.agents.coordination_rssi_dbm)
+            self.coord_bus = MessageBus(mask, self.cfg.agents.allowed_messages)
+            self.coord_neighbours = [np.flatnonzero(mask[k] & (np.arange(self.n) != k)) for k in range(self.n)]
 
     def make_orchestrator(self):
         return RuleBasedOrchestrator(self.cfg, self)
@@ -110,7 +134,47 @@ class ContextualRLScheme(Scheme):
             else:
                 self.links[i] = _draw_nonempty(draw, self.num_links)
         self.eps_boost = np.maximum(self.eps_boost - 1, 0)
+        if self.coordinated:
+            self.links = self.coordinate(t, self.links)
         return self.links.copy()
+
+    # ---------------------------------------------------------- layer 2: link coordination
+    def coordinate(self, t: int, proposal: np.ndarray) -> np.ndarray:
+        """One coordination round: conflict-free links in a shared priority order.
+
+        The order is a weighted random permutation (higher ``priority_weight`` is
+        more likely to go first), drawn from a stream all APs share, so it is fair
+        over time. Each AP keeps the proposed links that no higher-priority
+        coordination neighbour holds; if none is left it keeps the link the
+        fewest of them hold.
+        """
+        a = self.cfg.agents
+        size = int(a.link_intent_bytes)
+        for i in range(self.n):
+            delivered = self.coord_bus.broadcast(t, i, "link_intent", proposal[i].copy(), size)
+            self._pending_overhead[i] += delivered * size * 8
+        intents = np.zeros_like(proposal)
+        for i in range(self.n):
+            for m in self.coord_bus.collect(i, "link_intent"):
+                intents[m.sender] = m.payload
+        if "link_intent" not in self.coord_bus.allowed_kinds:
+            return proposal  # policy forbids coordination: every AP acts alone
+        u = self.prio_rng.random(self.n)
+        order = np.argsort(-(np.log(u) / self.priority_weight), kind="stable")
+        granted = np.zeros_like(proposal)
+        done = np.zeros(self.n, dtype=bool)
+        for i in order:
+            nb = self.coord_neighbours[i]
+            nb = nb[done[nb]]
+            held = granted[nb].sum(axis=0) if len(nb) else np.zeros(self.num_links)
+            g = proposal[i] * (held == 0)
+            if g.sum() == 0:
+                g = np.zeros(self.num_links, dtype=int)
+                g[int(np.argmin(held))] = 1
+            granted[i] = g
+            done[i] = True
+        self.coord_changes = getattr(self, "coord_changes", 0) + int((granted != proposal).any(axis=1).sum())
+        return granted
 
     def reward(self, obs: Observation) -> np.ndarray:
         if self.reward_mode == "local":
@@ -165,7 +229,13 @@ class ContextualRLScheme(Scheme):
 
     def audit(self) -> dict[str, float]:
         out = self.bus.audit()
+        if self.coord_bus is not None:
+            for k, v in self.coord_bus.audit().items():
+                out[k] = out.get(k, 0.0) + v
         out["fed_rounds"] = float(self.rounds)
+        if self.coordinated:
+            out["coord_changed_links"] = float(getattr(self, "coord_changes", 0))
+            self.coord_changes = 0
         if self.orchestrated:
             out.update(self.orchestrator.audit())
         return out
@@ -195,12 +265,30 @@ class LLMOrchestratedScheme(ContextualRLScheme):
         return LLMOrchestrator(self.cfg, self)
 
 
+class CoordinatedRLScheme(ContextualRLScheme):
+    """``crl`` plus layer-2 link coordination."""
+
+    name = "ccrl"
+    coordinated = True
+
+
+class CoordinatedOrchestratedScheme(ContextualRLScheme):
+    """``ccrl`` plus the layer-3 QoS orchestrator."""
+
+    name = "ccrl_orch"
+    coordinated = True
+    orchestrated = True
+
+    def make_orchestrator(self):
+        return QosOrchestrator(self.cfg, self)
+
+
 # ---------------------------------------------------------------- layer 3
 
 @dataclass(frozen=True)
 class Directive:
     step: int
-    kind: str  # "set_fed_interval" | "boost_exploration" | "set_reward"
+    kind: str  # "set_fed_interval" | "boost_exploration" | "set_reward" | "set_class_share" | "set_priority"
     value: object
     reason: str
 
@@ -236,6 +324,33 @@ class DirectiveValidator:
             if d.value == "neighbour_min" and "qoe_summary" not in a.allowed_messages:
                 return False, "privacy policy does not allow qoe_summary messages"
             return True, ""
+        if d.kind == "set_class_share":
+            # value: {"aps": [...], "class": name, "share": float or None (= default)}
+            v = d.value if isinstance(d.value, dict) else {}
+            aps = list(v.get("aps", []))
+            if not aps or any(not (0 <= int(i) < self.n) for i in aps):
+                return False, "invalid AP ids"
+            if v.get("class") not in a.throttle_classes:
+                return False, "only best-effort classes in throttle_classes may be changed"
+            share = v.get("share")
+            if share is not None and not (0.0 <= float(share) <= 1.0):
+                return False, "share must be in [0, 1]"
+            if share is not None and self.cfg.traffic_model == "multiclass":
+                default = next(c.capacity_share for c in self.cfg.multiclass.classes if c.name == v["class"])
+                if float(share) > default:
+                    return False, "may lower a best-effort share, never raise it above its default"
+            return True, ""
+        if d.kind == "set_priority":
+            v = d.value if isinstance(d.value, dict) else {}
+            aps = list(v.get("aps", []))
+            if not aps or any(not (0 <= int(i) < self.n) for i in aps):
+                return False, "invalid AP ids"
+            w = v.get("weight")
+            if not isinstance(w, (int, float)) or not 1.0 <= float(w) <= a.max_priority_weight:
+                return False, "priority weight must be in [1, max_priority_weight]"
+            if float(w) > 1.0 and len(aps) > max(1, self.n // 2):
+                return False, "may prioritise at most half of the APs at once"
+            return True, ""
         return False, f"unknown directive {d.kind!r}"
 
 
@@ -262,6 +377,12 @@ class Orchestrator:
             self.scheme.eps_boost[[int(i) for i in d.value]] = self.cfg.agents.exploration_boost_steps
         elif d.kind == "set_reward":
             self.scheme.reward_mode = str(d.value)
+        elif d.kind == "set_class_share":
+            tr = self.scheme.traffic
+            if tr is not None and hasattr(tr, "set_share"):
+                tr.set_share(d.value["class"], [int(i) for i in d.value["aps"]], d.value.get("share"))
+        elif d.kind == "set_priority":
+            self.scheme.priority_weight[[int(i) for i in d.value["aps"]]] = float(d.value["weight"])
         self.applied.append(d)
         return True
 
@@ -315,7 +436,83 @@ class RuleBasedOrchestrator(Orchestrator):
             self.apply(d)
 
 
+class QosOrchestrator(Orchestrator):
+    """Layer 3 for ``ccrl_orch``: traffic-aware protection on a slow timescale.
+
+    Every ``orchestrator_interval_steps`` it looks at each AP's mean QoE over the
+    last window and
+
+    * **protects** APs below ``qos_alarm_qoe``: lowers the guaranteed share of the
+      best-effort classes there (the scheduler is work conserving, so best effort
+      still gets any spare capacity) and raises their coordination priority;
+    * **re-opens exploration** at APs whose QoE dropped by ``qoe_drop_alarm`` or
+      more since the last window (the environment changed under them);
+    * **releases** protected APs that are back above ``qos_restore_qoe``.
+
+    Every directive goes through :class:`DirectiveValidator`.
+    """
+
+    def __init__(self, cfg: SimConfig, scheme: ContextualRLScheme) -> None:
+        super().__init__(cfg, scheme)
+        self.window: list[np.ndarray] = []
+        self.prev: np.ndarray | None = None
+        self.protected = np.zeros(scheme.n, dtype=bool)
+        self.protected_steps = 0.0
+
+    def observe(self, t: int, obs: Observation) -> None:
+        a = self.cfg.agents
+        if a.qos_mode == "static":
+            if t == 1:  # fixed policy: best effort loses its guaranteed share everywhere, nothing else
+                for cls in a.throttle_classes:
+                    self.apply(Directive(t, "set_class_share", {"aps": list(range(self.scheme.n)), "class": cls,
+                                                                "share": a.throttled_share}, "fixed QoS policy"))
+            return
+        self.window.append(obs.qoe.copy())
+        self.protected_steps += float(self.protected.sum())
+        if t % a.orchestrator_interval_steps:
+            return
+        q = np.mean(self.window, axis=0)
+        self.window = []
+        n = self.scheme.n
+        cap = max(1, n // 2)
+        directives: list[Directive] = []
+
+        low = [int(i) for i in np.argsort(q, kind="stable") if q[i] < a.qos_alarm_qoe and not self.protected[i]]
+        room = cap - int(self.protected.sum())
+        new = low[:max(room, 0)]
+        if new:
+            for cls in a.throttle_classes:
+                directives.append(Directive(t, "set_class_share", {"aps": new, "class": cls, "share": a.throttled_share},
+                                            "QoE below the alarm level: protect real-time classes"))
+            if self.scheme.coordinated:
+                directives.append(Directive(t, "set_priority", {"aps": new, "weight": a.protect_priority_weight},
+                                            "QoE below the alarm level: coordination priority"))
+        healed = [int(i) for i in np.flatnonzero(self.protected & (q >= a.qos_restore_qoe))]
+        if healed:
+            for cls in a.throttle_classes:
+                directives.append(Directive(t, "set_class_share", {"aps": healed, "class": cls, "share": None},
+                                            "QoE healthy again: restore defaults"))
+            if self.scheme.coordinated:
+                directives.append(Directive(t, "set_priority", {"aps": healed, "weight": 1.0}, "QoE healthy again"))
+        if self.prev is not None:
+            dropped = [int(i) for i in np.argsort(q - self.prev, kind="stable")
+                       if q[i] < self.prev[i] - a.qoe_drop_alarm][:cap]
+            if dropped:
+                directives.append(Directive(t, "boost_exploration", dropped, "QoE dropped: environment changed"))
+        self.prev = q
+        for d in directives:
+            if self.apply(d) and d.kind == "set_class_share":
+                self.protected[d.value["aps"]] = d.value["share"] is not None
+
+    def audit(self) -> dict[str, float]:
+        out = super().audit()
+        out["protected_ap_share"] = self.protected_steps / max(1.0, self.cfg.num_steps * self.scheme.n)
+        return out
+
+
 SCHEMES.update({
+    "ccrl": CoordinatedRLScheme,
+    "ccrl_orch": CoordinatedOrchestratedScheme,
     "crl": ContextualRLScheme,
     "cfl": FederatedContextualScheme,
     "cfl_orch": OrchestratedFederatedScheme,

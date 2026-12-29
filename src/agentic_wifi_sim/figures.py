@@ -19,7 +19,9 @@ import numpy as np
 # Categorical palette, assigned in this fixed order (never cycled). Validated
 # for colour-vision deficiency; markers give a second, colour-free encoding.
 PALETTE = ["#257de0", "#f47230", "#00b894", "#f2a600", "#ee7fac", "#008a17", "#6a4ce2", "#ec4647"]
-MARKERS = ["o", "s", "^", "D", "v", "P", "X", "*"]
+MARKERS = ["o", "s", "^", "D", "v", "P", "X", "*", "h", "<", ">"]
+# beyond eight variants a colour repeats, so lines also differ by dash and marker
+DASHES = ["-", "-", "-", "-", "-", "-", "-", "-", "--", "--", "--"]
 INK = "#1f1f1f"
 MUTED = "#6b6b6b"
 GRID = "#e6e6e6"
@@ -36,6 +38,11 @@ LABELS = {
     "cfl": "CFL (local reward)",
     "cfl_orch": "CFL + rule-based L3 (local reward)",
     "cfl_llm": "CFL + LLM L3",
+    "frl_t90": "FRL, wider graph",
+    "crl_nmin_t90": "CRL, wider graph",
+    "ccrl": "CCRL (L1 + L2 coordination)",
+    "ccrl_bgfix": "CCRL + fixed QoS policy",
+    "ccrl_orch": "CCRL + QoS orchestrator (L3)",
 }
 
 # (summary column, y-axis label, file name, y-limits or None)
@@ -46,7 +53,9 @@ VS_APS = [
     ("mean_jain_qoe", "Jain's fairness index of QoE", "jain_qoe_vs_aps", None),
     ("mean_xr_delay_ms", "Mean XR delay (ms)", "xr_delay_vs_aps", None),
     ("mean_worst_dt_aoi_ms", "Worst-user digital-twin AoI (ms)", "dt_aoi_vs_aps", None),
+    ("mean_dt_deadline_miss_ratio", "Digital-twin deadline miss ratio", "dt_deadline_miss_vs_aps", None),
     ("mean_ai_deadline_miss_ratio", "AI-service deadline miss ratio", "ai_deadline_miss_vs_aps", None),
+    ("mean_worst_post_event_qoe", "Worst-user QoE after the first change", "post_event_worst_qoe_vs_aps", (0, 1.02)),
     ("mean_bytes_delivered", "Coordination traffic per realization (bytes)", "coordination_bytes_vs_aps", None),
 ]
 
@@ -102,6 +111,7 @@ def make_figures(run_dir: str | Path, out: str | Path | None = None) -> list[Pat
     rows = _read_csv(run_dir / "summary.csv")
     order = _variant_order(run_dir, rows)
     style = {lab: (PALETTE[i % len(PALETTE)], MARKERS[i % len(MARKERS)]) for i, lab in enumerate(order)}
+    dash = {lab: DASHES[i % len(DASHES)] for i, lab in enumerate(order)}
     plt.rcParams.update({"font.size": 10, "legend.frameon": False, "axes.titlesize": 10})
 
     written: list[Path] = []
@@ -119,7 +129,7 @@ def make_figures(run_dir: str | Path, out: str | Path | None = None) -> list[Pat
         fig, ax = plt.subplots(figsize=(5.2, 3.6))
         for lab, y in series.items():
             c, m = style[lab]
-            ax.plot(aps, y, color=c, marker=m, markersize=7, linewidth=2, label=LABELS.get(lab, lab))
+            ax.plot(aps, y, color=c, marker=m, markersize=7, linewidth=2, linestyle=dash[lab], label=LABELS.get(lab, lab))
         ax.set_xticks(aps)
         if ylim:
             ax.set_ylim(*ylim)
@@ -138,7 +148,7 @@ def make_figures(run_dir: str | Path, out: str | Path | None = None) -> list[Pat
             continue
         v = np.sort([_num(r["worst_qoe"]) for r in _read_csv(f)])
         c, m = style[lab]
-        ax.step(v, np.arange(1, len(v) + 1) / len(v), where="post", color=c, linewidth=2,
+        ax.step(v, np.arange(1, len(v) + 1) / len(v), where="post", color=c, linewidth=2, linestyle=dash[lab],
                 label=LABELS.get(lab, lab))
         drawn = True
     if drawn:

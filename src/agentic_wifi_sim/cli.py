@@ -58,7 +58,7 @@ def build_parser() -> argparse.ArgumentParser:
     sub = p.add_subparsers(dest="cmd", required=True)
     r = sub.add_parser("run", help="run one or more schemes")
     r.add_argument("--schemes", nargs="+", default=BASELINE_SCHEMES, choices=list(SCHEMES),
-                   help="default: the four NESXR schemes; agent schemes: crl, cfl, cfl_orch, cfl_llm")
+                   help="default: the four NESXR schemes; agent schemes: crl, cfl, cfl_orch, cfl_llm, ccrl, ccrl_orch")
     r.add_argument("--aps", nargs="+", type=int, default=list(NESXR26_AP_COUNTS))
     r.add_argument("--realizations", type=int, default=None)
     r.add_argument("--steps", type=int, default=None)
