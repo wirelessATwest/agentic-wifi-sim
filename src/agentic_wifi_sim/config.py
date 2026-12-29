@@ -11,6 +11,7 @@ The defaults reproduce Table 1 of the NESXR 2026 FeMLA paper.
 from __future__ import annotations
 
 import json
+import math
 from dataclasses import asdict, dataclass, field, fields, replace
 from enum import IntEnum
 from pathlib import Path
@@ -75,6 +76,10 @@ class ClassConfig:
       ``event_rate_per_s`` (Poisson).
     * ``onoff``: two-state Markov source with mean ON/OFF durations
       ``mean_on_s``/``mean_off_s``; long-run mean rate ``rate_mbps``.
+    * ``lognormal``: ``num_sources`` independent users per AP. Each sends messages
+      separated by log-normal gaps (median ``iat_median_s``, log-std ``iat_sigma``)
+      with log-normal sizes (median ``message_bits``, log-std ``message_sigma``).
+      Sources start in steady state, so short runs see the long-run rate.
 
     QoE kinds (per-step score in [0, 1]):
 
@@ -97,6 +102,10 @@ class ClassConfig:
     event_bits: float = 0.0
     mean_on_s: float = 0.0
     mean_off_s: float = 0.0
+    num_sources: int = 1
+    iat_median_s: float = 0.0
+    iat_sigma: float = 0.0
+    message_sigma: float = 0.0
     capacity_share: float = 0.0  # guaranteed fraction of the AP rate
     priority: int = 0  # lower is served first when spare capacity is shared
     deadline_s: float = 0.0  # 0 means no deadline
@@ -113,7 +122,7 @@ class ClassConfig:
     is_overhead: bool = False  # learning/control traffic, reported separately
 
     def __post_init__(self) -> None:
-        if self.arrival not in ("constant", "poisson", "periodic", "onoff"):
+        if self.arrival not in ("constant", "poisson", "periodic", "onoff", "lognormal"):
             raise ValueError(f"{self.name}: unknown arrival {self.arrival!r}")
         if self.qoe not in ("xr", "freshness", "deadline", "throughput", "none"):
             raise ValueError(f"{self.name}: unknown qoe {self.qoe!r}")
@@ -123,6 +132,11 @@ class ClassConfig:
             raise ValueError(f"{self.name}: periodic class needs period_s or event_rate_per_s")
         if self.arrival == "onoff" and (self.mean_on_s <= 0 or self.mean_off_s <= 0):
             raise ValueError(f"{self.name}: onoff class needs mean_on_s and mean_off_s")
+        if self.arrival == "lognormal":
+            if self.iat_median_s <= 0 or self.message_bits <= 0 or self.num_sources < 1:
+                raise ValueError(f"{self.name}: lognormal class needs iat_median_s, message_bits and num_sources")
+            if self.iat_sigma < 0 or self.message_sigma < 0:
+                raise ValueError(f"{self.name}: iat_sigma and message_sigma must be non-negative")
         if self.qoe == "freshness" and self.target_aoi_s <= 0:
             raise ValueError(f"{self.name}: freshness QoE needs target_aoi_s")
         if self.qoe == "deadline" and self.deadline_s <= 0:
@@ -140,6 +154,10 @@ class ClassConfig:
             return self.rate_mbps
         if self.arrival == "poisson":
             return self.rate_per_s * self.message_bits / 1e6
+        if self.arrival == "lognormal":
+            mean_bits = self.message_bits * math.exp(self.message_sigma**2 / 2)
+            mean_iat = self.iat_median_s * math.exp(self.iat_sigma**2 / 2)
+            return self.num_sources * mean_bits / mean_iat / 1e6
         periodic = self.message_bits / self.period_s if self.period_s > 0 else 0.0
         return (periodic + self.event_rate_per_s * self.event_bits) / 1e6
 
@@ -347,25 +365,49 @@ def nesxr26_frl_log_config(**overrides: Any) -> SimConfig:
 
 # ---- multi-class presets ------------------------------------------------------
 #
-# PLACEHOLDER PROFILES. These numbers are illustrative starting points chosen to
-# exercise the model, not measurements. Replace them with measured or published
-# traces before drawing conclusions about digital-twin or AI traffic.
+# Digital-twin and AI numbers come from published sources where one exists. Each
+# field below is tagged [source] or [assumption]; docs/TRAFFIC.md has the full
+# references and the caveats. XR and background keep the NESXR 2026 loads.
 
 XR_CLASS = ClassConfig(
     name="xr", arrival="constant", rate_mbps=30.0,
     capacity_share=0.5, priority=1,
     qoe="xr", qoe_weight=0.4, target_throughput_mbps=25.0, target_delay_s=0.020,
 )
+
+# Sensor rates of 3GPP TS 22.156 V19.1.0, Table 6.2-1, NOTE 2 [source]
+DT_CAMERA_MBPS = 8.0
+DT_LIDAR_MBPS = 35.0
+DT_RADAR_MBPS = 0.160
+DT_TELEMETRY_MBPS = 0.050  # the spec says "< 50 kbit/s"; the bound is used
+
+# One twinned object with camera + radar + telemetry (8.21 Mbps).
+_DT_PERIOD_S = 0.05  # [assumption] a value inside the 20-100 ms range of TS 22.156
 DIGITAL_TWIN_CLASS = ClassConfig(
-    name="dt", arrival="periodic", message_bits=40e3, period_s=0.05,
-    event_rate_per_s=2.0, event_bits=400e3,
-    capacity_share=0.1, priority=0, deadline_s=0.05, drop_expired=False,
-    qoe="freshness", qoe_weight=0.3, target_aoi_s=0.1,
+    name="dt", arrival="periodic", period_s=_DT_PERIOD_S,
+    message_bits=(DT_CAMERA_MBPS + DT_RADAR_MBPS + DT_TELEMETRY_MBPS) * 1e6 * _DT_PERIOD_S,
+    capacity_share=0.1, priority=0,  # [assumption] scheduler design
+    deadline_s=0.02, drop_expired=False,  # [source] upper end of 5-20 ms, TS 22.156
+    qoe="freshness", qoe_weight=0.3,  # [assumption] weight
+    target_aoi_s=0.2,  # [source] 200 ms freshness bound, arXiv:2610.26201
 )
+# Stress variant: the same object with a LiDAR (43.21 Mbps), updated at the 10 Hz
+# LiDAR sampling rate of TS 22.156 NOTE 3.
+DIGITAL_TWIN_LIDAR_CLASS = replace(
+    DIGITAL_TWIN_CLASS, period_s=0.1,
+    message_bits=(DT_CAMERA_MBPS + DT_LIDAR_MBPS + DT_RADAR_MBPS + DT_TELEMETRY_MBPS) * 1e6 * 0.1,
+)
+
+# LLM-agent requests: every call re-sends the accumulated context (arXiv:2612.15561).
 AI_CLASS = ClassConfig(
-    name="ai", arrival="poisson", rate_per_s=5.0, message_bits=2e6,
-    capacity_share=0.2, priority=2, deadline_s=0.1,
-    qoe="deadline", qoe_weight=0.3,
+    name="ai", arrival="lognormal",
+    num_sources=20,  # [assumption] user count borrowed from the classroom case, arXiv:2610.07900
+    iat_median_s=15.319, iat_sigma=1.315,  # [source] pooled log-normal fit
+    message_bits=121e3 * 8,  # [source] median request, 121 KB
+    message_sigma=0.1466,  # [source] derived: ln(p90/p50)/1.2816 with p90 = 146 KB
+    capacity_share=0.2, priority=2,  # [assumption] scheduler design
+    deadline_s=0.1,  # [assumption] no published radio-side deadline was found
+    qoe="deadline", qoe_weight=0.3,  # [assumption] weight
 )
 BACKGROUND_CLASS = ClassConfig(
     name="bg", arrival="constant", rate_mbps=10.0,
@@ -377,7 +419,7 @@ BACKGROUND_CLASS = ClassConfig(
 def multiclass_config(**overrides: Any) -> SimConfig:
     """XR + digital twin + AI service + background, work-conserving scheduler.
 
-    Uses the PLACEHOLDER profiles above; see docs/TRAFFIC.md.
+    Digital-twin and AI values are tagged source/assumption above; see docs/TRAFFIC.md.
     """
     base = SimConfig(
         traffic_model="multiclass",
@@ -403,6 +445,39 @@ def multiclass_fl_config(**overrides: Any) -> SimConfig:
         multiclass=replace(base.multiclass, classes=base.multiclass.classes + (FL_OVERHEAD_CLASS,)),
         **{"agents.fl_overhead_class": "fl"},
     )
+    return base.with_overrides(**overrides) if overrides else base
+
+
+def multiclass_fl_lidar_config(**overrides: Any) -> SimConfig:
+    """``multiclass_fl_config()`` with the LiDAR digital twin: a heavy-load stress case."""
+    base = multiclass_fl_config()
+    classes = tuple(DIGITAL_TWIN_LIDAR_CLASS if c.name == "dt" else c for c in base.multiclass.classes)
+    base = base.with_overrides(multiclass=replace(base.multiclass, classes=classes))
+    return base.with_overrides(**overrides) if overrides else base
+
+
+# The illustrative digital-twin and AI numbers used before published sources were
+# adopted. Kept only to reproduce the paper_v1 sweep; not for new experiments.
+_PLACEHOLDER_CLASSES = {
+    "dt": ClassConfig(
+        name="dt", arrival="periodic", message_bits=40e3, period_s=0.05,
+        event_rate_per_s=2.0, event_bits=400e3,
+        capacity_share=0.1, priority=0, deadline_s=0.05, drop_expired=False,
+        qoe="freshness", qoe_weight=0.3, target_aoi_s=0.1,
+    ),
+    "ai": ClassConfig(
+        name="ai", arrival="poisson", rate_per_s=5.0, message_bits=2e6,
+        capacity_share=0.2, priority=2, deadline_s=0.1,
+        qoe="deadline", qoe_weight=0.3,
+    ),
+}
+
+
+def multiclass_fl_placeholder_config(**overrides: Any) -> SimConfig:
+    """``multiclass_fl_config()`` with the old placeholder dt/ai numbers (paper_v1)."""
+    base = multiclass_fl_config()
+    classes = tuple(_PLACEHOLDER_CLASSES.get(c.name, c) for c in base.multiclass.classes)
+    base = base.with_overrides(multiclass=replace(base.multiclass, classes=classes))
     return base.with_overrides(**overrides) if overrides else base
 
 

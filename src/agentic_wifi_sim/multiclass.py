@@ -56,6 +56,12 @@ class _ArrivalProcess:
             self.p_on_to_off = min(1.0, dt / c.mean_on_s)
             self.p_off_to_on = min(1.0, dt / c.mean_off_s)
             self.on_rate_bps = c.rate_mbps * 1e6 / p_on
+        if c.arrival == "lognormal":
+            # Steady-state start: time 0 falls in a length-biased gap (for a
+            # log-normal, mu shifts by sigma^2), at a uniform position inside it.
+            self.mu_iat = np.log(c.iat_median_s)
+            gap = rng.lognormal(self.mu_iat + c.iat_sigma**2, c.iat_sigma, size=(n, c.num_sources))
+            self.next_t = rng.random((n, c.num_sources)) * gap
 
     def draw(self, k: int) -> tuple[np.ndarray, np.ndarray]:
         c, n, dt = self.c, self.n, self.dt
@@ -74,6 +80,14 @@ class _ArrivalProcess:
                 events = self.rng.poisson(c.event_rate_per_s * dt, size=n)
                 bits += events * c.event_bits
                 is_update |= events > 0
+        elif c.arrival == "lognormal":
+            bits = np.zeros(n)
+            t1 = (k + 1) * dt
+            while (due := self.next_t < t1).any():
+                ap, _ = np.nonzero(due)
+                sizes = c.message_bits * np.exp(c.message_sigma * self.rng.standard_normal(ap.size))
+                np.add.at(bits, ap, sizes)
+                self.next_t[due] += self.rng.lognormal(self.mu_iat, c.iat_sigma, size=ap.size)
         else:  # onoff
             u = self.rng.random(n)
             turn_off = self.on & (u < self.p_on_to_off)

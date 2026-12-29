@@ -1,14 +1,20 @@
+from dataclasses import replace
+
 import numpy as np
 import pytest
 
 from agentic_wifi_sim import SimConfig, run_scheme
 from agentic_wifi_sim.config import (
+    AI_CLASS,
+    DIGITAL_TWIN_CLASS,
+    DIGITAL_TWIN_LIDAR_CLASS,
     ClassConfig,
     MultiClassConfig,
     multiclass_config,
+    multiclass_fl_placeholder_config,
     nesxr_as_multiclass_config,
 )
-from agentic_wifi_sim.multiclass import MultiClassModel
+from agentic_wifi_sim.multiclass import MultiClassModel, _ArrivalProcess
 from agentic_wifi_sim.runner import METRICS
 
 
@@ -123,3 +129,50 @@ def test_multiclass_config_roundtrip(tmp_path):
     p = tmp_path / "mc.json"
     cfg.save_json(p)
     assert SimConfig.load_json(p) == cfg
+
+
+def test_lognormal_arrivals_match_published_statistics():
+    # short runs, many realizations: checks the steady-state start as well as the rate
+    c = AI_CLASS
+    sizes, total, runs, steps = [], 0.0, 300, 1000
+    for seed in range(runs):
+        p = _ArrivalProcess(replace(c, num_sources=1), 200, 0.01, np.random.default_rng(seed))
+        for k in range(steps):
+            bits, upd = p.draw(k)
+            assert not upd.any()
+            total += bits.sum()
+            sizes.extend(bits[bits > 0])
+    rate = total / (runs * steps * 0.01 * 200) / 1e6 * c.num_sources
+    assert rate == pytest.approx(c.mean_rate_mbps(), rel=0.03)
+    kb = np.array(sizes) / 8e3
+    assert np.percentile(kb, 50) == pytest.approx(121, rel=0.02)
+    assert np.percentile(kb, 90) == pytest.approx(146, rel=0.02)
+    assert np.percentile(kb, 99) == pytest.approx(168, rel=0.05)  # not fitted
+
+
+def test_lognormal_gaps_have_the_published_median_and_shape():
+    c = replace(AI_CLASS, num_sources=1)
+    p = _ArrivalProcess(c, 400, 0.5, np.random.default_rng(1))
+    last, gaps = np.full(400, np.nan), []
+    for k in range(20000):  # 10,000 s, long enough that few gaps are censored
+        hit = p.draw(k)[0] > 0
+        g = k * 0.5 - last[hit]
+        gaps.extend(g[~np.isnan(g)])
+        last[hit] = k * 0.5
+    logs = np.log(np.array(gaps))
+    assert np.exp(np.median(logs)) == pytest.approx(c.iat_median_s, rel=0.05)
+    assert logs.std() == pytest.approx(c.iat_sigma, rel=0.05)
+
+
+def test_digital_twin_profiles_match_ts_22_156():
+    assert DIGITAL_TWIN_CLASS.mean_rate_mbps() == pytest.approx(8.21)
+    assert DIGITAL_TWIN_LIDAR_CLASS.mean_rate_mbps() == pytest.approx(43.21)
+    for c in (DIGITAL_TWIN_CLASS, DIGITAL_TWIN_LIDAR_CLASS):
+        assert 0.02 <= c.period_s <= 0.1 and 0.005 <= c.deadline_s <= 0.02
+
+
+def test_placeholder_preset_keeps_the_paper_v1_numbers():
+    by = {c.name: c for c in multiclass_fl_placeholder_config().multiclass.classes}
+    assert by["dt"].mean_rate_mbps() == pytest.approx(1.6)
+    assert by["ai"].mean_rate_mbps() == pytest.approx(10.0)
+    assert by["ai"].arrival == "poisson" and "fl" in by
