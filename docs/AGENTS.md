@@ -67,9 +67,16 @@ Every step, after layer 1 proposes links:
    -82 dBm interference graph used for FRL and the neighbour-min reward).
 2. All APs draw the same random priority order (a weighted random permutation,
    weights from layer 3, all 1 by default), so the order is fair over time.
-3. In that order, each AP keeps the proposed links that no higher-priority
-   coordination neighbour already holds. If none is left, it keeps the link the
-   fewest of them hold.
+3. Each AP keeps the proposed links that no higher-priority coordination
+   neighbour proposed. If none is left, it keeps the link the fewest of them
+   proposed. Every AP decides alone from the proposals it received and the
+   shared order, so the proposals are the only messages
+   (`agents.coordination_rule = "proposal"`, the default).
+
+`coordination_rule = "grant"` instead goes through the order and compares with
+the links already *granted* to higher-priority neighbours. That is conflict-free
+but needs those grants, which are not messaged, so it is kept only for the
+ablation (`paper_v2*.json` used it).
 
 Layer 1 learns from the links actually used. The bytes go through the message
 bus (audit `bytes_link_intent`) and, with `fl_overhead_class`, into the
@@ -100,7 +107,24 @@ and prioritises at most half the APs.
 `agents.qos_mode = "static"` is the **fixed-policy baseline**: best effort loses
 its guaranteed share at every AP from the start, and nothing else changes.
 
-### Final results (new traffic profiles, 500 realizations, 16 APs, paired)
+### Results on the corrected model (`paper_v3*.json`)
+
+Standard SINR, proposal rule, 100x100 m, 500 realizations, paired over realizations.
+
+- `paper_v3.json`, 16 APs, worst-user QoE: FRL 0.756, FRL / CRL on the wider
+  graph 0.742 / 0.732, `ccrl` 0.797, fixed policy 0.815, `ccrl_orch` 0.830.
+  `ccrl` − FRL +0.041 ± 0.014, − `frl_t90` +0.055 ± 0.015; `ccrl_orch` − fixed
+  policy +0.015 ± 0.002. Outage 1.7 % (FRL) → 0; worst DT AoI 432 → 58 ms.
+  At 8 APs FRL is better on worst-user QoE (0.966 vs 0.947); layer 2 helps
+  only when the network is dense.
+- `paper_v3_dynamic.json`, 16 APs: FRL 0.345, CRL wider graph 0.411, `ccrl`
+  0.479, fixed policy 0.509, `ccrl_orch` 0.512 (`ccrl` − FRL +0.134 ± 0.008;
+  `ccrl_orch` − fixed policy +0.003 ± 0.003).
+- `paper_v3_sensitivity.json` (200 realizations): at 200x200 m nothing is left
+  to gain (`ccrl` − FRL −0.004 ± 0.010); at 100x100 m the proposal rule beats the
+  grant rule by +0.052 ± 0.017.
+
+### Earlier results on the NESXR scaling (`paper_v2*.json`, grant rule, 200x200 m)
 
 `experiments/paper_v2.json`, worst-user QoE: FRL 0.58, CRL (neighbour-min) 0.65,
 FRL / CRL on the wider graph 0.74 / 0.73, `ccrl` 0.81, `ccrl` + fixed policy 0.83,
@@ -124,6 +148,38 @@ APs switch on at step 600): FRL 0.32, CRL 0.40, `ccrl` 0.45, fixed policy 0.47,
 - Under strong changes (scenario events below) this does not change: layer 3
   matches the fixed policy, and re-exploration adds nothing, because layer 1
   re-learns through its value updates.
+
+## Layer 3: operator intents (`ccrl_intent`, `ccrl_llm`)
+
+`agents.intent` (or an `intent` scenario event) sets the operator's goal, one of
+`config.INTENTS`: `balanced`, `xr`, `dt`, `ai`, `bg_sla`. Each run is scored with
+`intent_qoe`, a per-class weighted QoE (`config.INTENT_UTILITY`; 0.8 on the
+favoured class), and `bg_sla` also with `bg_sla_violation` (share of APs below
+90 % background delivery).
+
+Two levers serve intents, both through the validator:
+
+- `set_class_policy` (aps, priority, shares): guaranteed shares of any class
+  and the order spare capacity is handed out. Shares add up to at most 1, and
+  every QoE class keeps at least `min_realtime_share` (default 0.05).
+- `set_reward_weights`: the per-class weights of the layer-1 reward.
+
+`ccrl_intent` looks the intent up in `agents.INTENT_POLICIES` at the start and
+at every change, then runs the QoS orchestrator on top. Intents missing from the
+table (`bg_sla`) fall back to `balanced`. Fixed baselines: `qos_mode = "static"`
+with `static_policy_intent` (one table entry, never changed) or `static_policy`
+(any policy). `ccrl_llm` gets the intent's text, the class state (shares,
+scheduling order, delivery per class) and the same levers; it decides at step 1
+and whenever the intent changes.
+
+Results (`paper_v3_intent.json`, busy hour ×1.5, 16 APs, 200 realizations),
+worst-user intent QoE, intent rules − intent-blind `ccrl_orch`: XR +0.045 ± 0.006,
+balanced +0.010, DT +0.004, AI +0.006. No single fixed policy serves every
+intent (the XR policy is the only good one for XR and costs 0.19 on DT). For
+`bg_sla` the rules leave 2.2 % of APs below the SLA; a hand-made policy reaches
+0.2 %. When the intent changes mid-run (`paper_v3_intent_change.json`) the rules
+beat the best fixed policy by +0.040 ± 0.006 and `ccrl_orch` by +0.018 ± 0.005.
+The rule table was tuned on seed 777, the sweeps use seed 100.
 
 ## Scenario events
 
@@ -153,7 +209,22 @@ directives are counted in the audit.
 The rule-based orchestrator is the baseline for the LLM orchestrator below, which
 issues the same directive types through the same validator.
 
-## Layer 3: LLM orchestrator (`cfl_llm`)
+## Layer 3: LLM orchestrators (`cfl_llm`, `ccrl_llm`)
+
+`ccrl_llm` is `ccrl` with Claude at layer 3, using the QoS orchestrator's levers
+(`set_class_share`, `set_priority`, `boost_exploration`, `set_reward`) through the
+same validator. Its report adds per-class worst-AP QoE, the best-effort shares per
+AP and the coordination priority weights. With an LLM that issues no directive it
+reproduces `ccrl` exactly (tested). This is the LLM arm of the ablation
+**none (`ccrl`) vs fixed policy (`ccrl_bgfix`) vs rules (`ccrl_orch`) vs LLM
+(`ccrl_llm`)**: `experiments/paper_v2_llm.json` (16 APs, 20 realizations, about
+200 LLM calls for the LLM variant). In a sweep each chunk keeps its decisions in
+`llm_cache/<label>_APs<N>_r<first>.jsonl`; replay with the same `--chunk`.
+
+An answer that never matches the schema (`stop_reason: schema_enforcement_failed`)
+is retried once, then counted in `llm_bad_responses` and no directive is applied.
+
+The rest of this section describes `cfl_llm`, which is `cfl` with Claude at layer 3.
 
 `cfl_llm` is `cfl` with Claude at layer 3 (`llm_orchestrator.py`). Layers 1 and 2
 are identical to `cfl` and `cfl_orch`. With an LLM that issues no directives,
@@ -178,12 +249,13 @@ second of simulated time, not every 10 ms.
 
 ```bash
 pip install -e ".[llm]"
-export ANTHROPIC_API_KEY=...          # or: ant auth login
+ant auth login   # or set ANTHROPIC_API_KEY, ant CLI: https://platform.claude.com/docs/en/cli-sdks-libraries/cli/quickstart
 python -m agentic_wifi_sim run --preset multiclass_fl --aps 16 --realizations 20 \
     --schemes cfl cfl_orch cfl_llm
 ```
 
-Settings (`agents.*`): `llm_model` (default `claude-opus-5-5`), `llm_effort`
+Settings (`agents.*`): `llm_model` (default `claude-opus-5-6`, which needs an
+organization with 30-day data retention; use `claude-opus-5-5` under zero data retention), `llm_effort`
 (default `medium`), `llm_max_tokens`, `operator_intent`, `llm_mode`, `llm_cache_path`.
 
 ### Reproducibility and cost

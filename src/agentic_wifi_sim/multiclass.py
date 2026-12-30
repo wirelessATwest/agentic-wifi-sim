@@ -112,6 +112,8 @@ class MultiClassModel:
         # per-AP offered-load multipliers (scenario events)
         self.share = np.repeat(self.shares[:, None], n, axis=1)
         self.load_scale = np.ones((C, n))
+        # per-AP order in which spare capacity is handed out (layer 3 may change it)
+        self.order = np.repeat(np.array(self.priority_order)[:, None], n, axis=1)
         self.qoe_w = np.array([c.qoe_weight if c.qoe != "none" else 0.0 for c in self.classes])
         self.xr_idx = next((i for i, c in enumerate(self.classes) if c.name == "xr"), None)
 
@@ -140,6 +142,16 @@ class MultiClassModel:
         c = self.class_index[class_name]
         aps = np.asarray(aps, dtype=int)
         self.share[c, aps] = self.shares[c] if share is None else share
+
+    def set_priority_order(self, class_names, aps) -> None:
+        """Set the spare-capacity order at some APs; classes not named keep their
+        default relative order after the named ones."""
+        named = [self.class_index[c] for c in class_names]
+        rest = [c for c in self.priority_order if c not in named]
+        self.order[:, np.asarray(aps, dtype=int)] = np.array(named + rest)[:, None]
+
+    def reset_priority_order(self, aps) -> None:
+        self.order[:, np.asarray(aps, dtype=int)] = np.array(self.priority_order)[:, None]
 
     def scale_load(self, class_name: str, aps, factor: float) -> None:
         """Multiply a class's offered bits at some APs from the next step on."""
@@ -180,9 +192,11 @@ class MultiClassModel:
         alloc = np.minimum(self.backlog, guaranteed_bps * dt)
         if self.work_conserving:
             spare = cap_bps * dt - alloc.sum(axis=0)
-            for c in self.priority_order:
-                extra = np.minimum(self.backlog[c] - alloc[c], np.maximum(spare, 0.0))
-                alloc[c] += extra
+            cols = np.arange(n)
+            for rank in range(C):
+                c = self.order[rank]
+                extra = np.minimum(self.backlog[c, cols] - alloc[c, cols], np.maximum(spare, 0.0))
+                alloc[c, cols] += extra
                 spare -= extra
 
         # 4) FIFO service with completion times inside the step

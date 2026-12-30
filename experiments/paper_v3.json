@@ -1,0 +1,79 @@
+{
+ "name": "paper_v3",
+ "preset": "multiclass_fl",
+ "ap_counts": [
+  2,
+  4,
+  8,
+  12,
+  16
+ ],
+ "overrides": {
+  "radio.area_x_m": 100.0,
+  "radio.area_y_m": 100.0,
+  "num_realizations": 500
+ },
+ "variants": [
+  {
+   "label": "fixed",
+   "scheme": "fixed"
+  },
+  {
+   "label": "random",
+   "scheme": "random"
+  },
+  {
+   "label": "rl",
+   "scheme": "rl"
+  },
+  {
+   "label": "frl",
+   "scheme": "frl"
+  },
+  {
+   "label": "frl_t90",
+   "scheme": "frl",
+   "overrides": {
+    "radio.neighbour_rssi_threshold_dbm": -90.0
+   }
+  },
+  {
+   "label": "crl_nmin",
+   "scheme": "crl",
+   "overrides": {
+    "agents.reward": "neighbour_min"
+   }
+  },
+  {
+   "label": "crl_nmin_t90",
+   "scheme": "crl",
+   "overrides": {
+    "agents.reward": "neighbour_min",
+    "radio.neighbour_rssi_threshold_dbm": -90.0
+   }
+  },
+  {
+   "label": "cfl_nmin",
+   "scheme": "cfl",
+   "overrides": {
+    "agents.reward": "neighbour_min"
+   }
+  },
+  {
+   "label": "ccrl",
+   "scheme": "ccrl"
+  },
+  {
+   "label": "ccrl_bgfix",
+   "scheme": "ccrl_orch",
+   "overrides": {
+    "agents.qos_mode": "static"
+   }
+  },
+  {
+   "label": "ccrl_orch",
+   "scheme": "ccrl_orch"
+  }
+ ],
+ "description": "paper_v2 on the corrected model: standard SINR P/(N0+I), proposal-only layer 2, 16 APs in 100x100 m."
+}

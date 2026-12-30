@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import numpy as np
 
+from .config import BG_SLA_DELIVERY
 from .runner import RunResult
 
 
@@ -65,6 +66,10 @@ def per_realization_summary(res: RunResult) -> list[dict[str, float]]:
             rows[-1][f"worst_{key}"] = float(v.max() if key.endswith("_aoi_ms") else v.min())
         for key in finals:
             rows[-1][f"avg_{key[len('final_'):]}"] = _nanmean(res.per_ap_mean[key][k])
+        if "bg_delivery_ratio" in res.per_ap_mean:
+            v = res.per_ap_mean["bg_delivery_ratio"][k]
+            rows[-1]["worst_bg_delivery_ratio"] = float(v.min())
+            rows[-1]["bg_sla_violation"] = float(np.mean(v < BG_SLA_DELIVERY))
     return rows
 
 
@@ -118,4 +123,9 @@ def _class_summary(res: RunResult) -> dict[str, float]:
         out[f"mean_{name}"] = _nanmean(v)
         if name.endswith("_deadline_miss_ratio"):
             out[f"p95_{name}"] = float(np.nanpercentile(v, 95)) if np.isfinite(v).any() else float("nan")
+    if "bg_delivery_ratio" in res.per_ap_mean:
+        v = res.per_ap_mean["bg_delivery_ratio"]
+        out["mean_worst_bg_delivery_ratio"] = float(v.min(axis=1).mean())
+        # share of APs (over all realizations) whose background delivery misses the SLA
+        out["bg_sla_violation"] = float(np.mean(v < BG_SLA_DELIVERY))
     return out

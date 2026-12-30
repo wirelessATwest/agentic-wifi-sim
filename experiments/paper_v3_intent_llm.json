@@ -1,0 +1,155 @@
+{
+ "name": "paper_v3_intent_llm",
+ "preset": "multiclass_fl",
+ "ap_counts": [
+  16
+ ],
+ "description": "LLM layer 3 on the operator intents (busy hour, 16 APs, 100x100 m), against the rule table and the fixed policy. Same labels as paper_v3_intent. About 11 LLM calls per realization of an llm variant.",
+ "overrides": {
+  "radio.area_x_m": 100.0,
+  "radio.area_y_m": 100.0,
+  "num_realizations": 20,
+  "events": [
+   {
+    "step": 1,
+    "kind": "traffic_scale",
+    "class_name": "xr",
+    "factor": 1.5,
+    "ap_fraction": 1.0
+   },
+   {
+    "step": 1,
+    "kind": "traffic_scale",
+    "class_name": "dt",
+    "factor": 1.5,
+    "ap_fraction": 1.0
+   },
+   {
+    "step": 1,
+    "kind": "traffic_scale",
+    "class_name": "ai",
+    "factor": 1.5,
+    "ap_fraction": 1.0
+   },
+   {
+    "step": 1,
+    "kind": "traffic_scale",
+    "class_name": "bg",
+    "factor": 1.5,
+    "ap_fraction": 1.0
+   }
+  ]
+ },
+ "variants": [
+  {
+   "label": "balanced.fixed_bg0",
+   "scheme": "ccrl_orch",
+   "overrides": {
+    "agents.intent": "balanced",
+    "agents.qos_mode": "static"
+   }
+  },
+  {
+   "label": "balanced.intent_rules",
+   "scheme": "ccrl_intent",
+   "overrides": {
+    "agents.intent": "balanced"
+   }
+  },
+  {
+   "label": "balanced.llm",
+   "scheme": "ccrl_llm",
+   "overrides": {
+    "agents.intent": "balanced"
+   }
+  },
+  {
+   "label": "xr.fixed_bg0",
+   "scheme": "ccrl_orch",
+   "overrides": {
+    "agents.intent": "xr",
+    "agents.qos_mode": "static"
+   }
+  },
+  {
+   "label": "xr.intent_rules",
+   "scheme": "ccrl_intent",
+   "overrides": {
+    "agents.intent": "xr"
+   }
+  },
+  {
+   "label": "xr.llm",
+   "scheme": "ccrl_llm",
+   "overrides": {
+    "agents.intent": "xr"
+   }
+  },
+  {
+   "label": "dt.fixed_bg0",
+   "scheme": "ccrl_orch",
+   "overrides": {
+    "agents.intent": "dt",
+    "agents.qos_mode": "static"
+   }
+  },
+  {
+   "label": "dt.intent_rules",
+   "scheme": "ccrl_intent",
+   "overrides": {
+    "agents.intent": "dt"
+   }
+  },
+  {
+   "label": "dt.llm",
+   "scheme": "ccrl_llm",
+   "overrides": {
+    "agents.intent": "dt"
+   }
+  },
+  {
+   "label": "ai.fixed_bg0",
+   "scheme": "ccrl_orch",
+   "overrides": {
+    "agents.intent": "ai",
+    "agents.qos_mode": "static"
+   }
+  },
+  {
+   "label": "ai.intent_rules",
+   "scheme": "ccrl_intent",
+   "overrides": {
+    "agents.intent": "ai"
+   }
+  },
+  {
+   "label": "ai.llm",
+   "scheme": "ccrl_llm",
+   "overrides": {
+    "agents.intent": "ai"
+   }
+  },
+  {
+   "label": "bg_sla.fixed_bg0",
+   "scheme": "ccrl_orch",
+   "overrides": {
+    "agents.intent": "bg_sla",
+    "agents.qos_mode": "static"
+   }
+  },
+  {
+   "label": "bg_sla.intent_rules",
+   "scheme": "ccrl_intent",
+   "overrides": {
+    "agents.intent": "bg_sla"
+   }
+  },
+  {
+   "label": "bg_sla.llm",
+   "scheme": "ccrl_llm",
+   "overrides": {
+    "agents.intent": "bg_sla"
+   }
+  }
+ ]
+}

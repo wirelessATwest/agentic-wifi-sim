@@ -1,0 +1,77 @@
+{
+ "name": "paper_v3_intent_change_llm",
+ "preset": "multiclass_fl",
+ "ap_counts": [
+  16
+ ],
+ "description": "LLM layer 3 when the intent changes (balanced, xr at step 400, ai at 700). About 13 LLM calls per realization.",
+ "overrides": {
+  "radio.area_x_m": 100.0,
+  "radio.area_y_m": 100.0,
+  "num_realizations": 20,
+  "events": [
+   {
+    "step": 1,
+    "kind": "traffic_scale",
+    "class_name": "xr",
+    "factor": 1.5,
+    "ap_fraction": 1.0
+   },
+   {
+    "step": 1,
+    "kind": "traffic_scale",
+    "class_name": "dt",
+    "factor": 1.5,
+    "ap_fraction": 1.0
+   },
+   {
+    "step": 1,
+    "kind": "traffic_scale",
+    "class_name": "ai",
+    "factor": 1.5,
+    "ap_fraction": 1.0
+   },
+   {
+    "step": 1,
+    "kind": "traffic_scale",
+    "class_name": "bg",
+    "factor": 1.5,
+    "ap_fraction": 1.0
+   },
+   {
+    "step": 400,
+    "kind": "intent",
+    "intent": "xr"
+   },
+   {
+    "step": 700,
+    "kind": "intent",
+    "intent": "ai"
+   }
+  ]
+ },
+ "variants": [
+  {
+   "label": "fixed_bg0",
+   "scheme": "ccrl_orch",
+   "overrides": {
+    "agents.intent": "balanced",
+    "agents.qos_mode": "static"
+   }
+  },
+  {
+   "label": "intent_rules",
+   "scheme": "ccrl_intent",
+   "overrides": {
+    "agents.intent": "balanced"
+   }
+  },
+  {
+   "label": "llm",
+   "scheme": "ccrl_llm",
+   "overrides": {
+    "agents.intent": "balanced"
+   }
+  }
+ ]
+}

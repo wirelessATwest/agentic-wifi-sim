@@ -120,7 +120,13 @@ def run_experiment(exp: Experiment, out_dir: Path, workers: int | None = None, c
         for v, n, cfg in jobs:
             reals = list(range(cfg.num_realizations))
             for i in range(0, len(reals), chunk):
-                f = pool.submit(_run_chunk, v.scheme, cfg.to_dict(), reals[i:i + chunk])
+                c = cfg
+                if v.scheme.endswith("_llm") and "agents.llm_cache_path" not in {**exp.overrides, **v.overrides}:
+                    # one LLM cache (decision log) per chunk, kept with the run; a replay
+                    # (agents.llm_mode=replay) reads it back with the same --chunk
+                    c = cfg.with_overrides(**{"agents.llm_cache_path": str(
+                        out_dir / "llm_cache" / f"{v.label}_APs{n}_r{reals[i]}.jsonl")})
+                f = pool.submit(_run_chunk, v.scheme, c.to_dict(), reals[i:i + chunk])
                 futures[f] = (v.label, n)
         parts: dict[tuple[str, int], list[RunResult]] = {}
         done = 0

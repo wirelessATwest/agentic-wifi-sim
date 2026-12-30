@@ -1,0 +1,400 @@
+{
+ "name": "paper_v3_intent_nominal",
+ "preset": "multiclass_fl",
+ "ap_counts": [
+  16
+ ],
+ "description": "Same as paper_v2_intent at nominal load.",
+ "overrides": {
+  "radio.area_x_m": 100.0,
+  "radio.area_y_m": 100.0,
+  "num_realizations": 100
+ },
+ "variants": [
+  {
+   "label": "balanced.none",
+   "scheme": "ccrl",
+   "overrides": {
+    "agents.intent": "balanced"
+   }
+  },
+  {
+   "label": "balanced.fixed_bg0",
+   "scheme": "ccrl_orch",
+   "overrides": {
+    "agents.intent": "balanced",
+    "agents.qos_mode": "static"
+   }
+  },
+  {
+   "label": "balanced.fixed_xr",
+   "scheme": "ccrl_orch",
+   "overrides": {
+    "agents.intent": "balanced",
+    "agents.qos_mode": "static",
+    "agents.static_policy_intent": "xr"
+   }
+  },
+  {
+   "label": "balanced.fixed_dt",
+   "scheme": "ccrl_orch",
+   "overrides": {
+    "agents.intent": "balanced",
+    "agents.qos_mode": "static",
+    "agents.static_policy_intent": "dt"
+   }
+  },
+  {
+   "label": "balanced.fixed_ai",
+   "scheme": "ccrl_orch",
+   "overrides": {
+    "agents.intent": "balanced",
+    "agents.qos_mode": "static",
+    "agents.static_policy_intent": "ai"
+   }
+  },
+  {
+   "label": "balanced.fixed_sla",
+   "scheme": "ccrl_orch",
+   "overrides": {
+    "agents.intent": "balanced",
+    "agents.qos_mode": "static",
+    "agents.static_policy": {
+     "shares": {
+      "xr": 0.45,
+      "bg": 0.25
+     },
+     "priority": [
+      "dt",
+      "bg",
+      "xr",
+      "ai"
+     ],
+     "reward": null
+    }
+   }
+  },
+  {
+   "label": "balanced.orch",
+   "scheme": "ccrl_orch",
+   "overrides": {
+    "agents.intent": "balanced"
+   }
+  },
+  {
+   "label": "balanced.intent_rules",
+   "scheme": "ccrl_intent",
+   "overrides": {
+    "agents.intent": "balanced"
+   }
+  },
+  {
+   "label": "xr.none",
+   "scheme": "ccrl",
+   "overrides": {
+    "agents.intent": "xr"
+   }
+  },
+  {
+   "label": "xr.fixed_bg0",
+   "scheme": "ccrl_orch",
+   "overrides": {
+    "agents.intent": "xr",
+    "agents.qos_mode": "static"
+   }
+  },
+  {
+   "label": "xr.fixed_xr",
+   "scheme": "ccrl_orch",
+   "overrides": {
+    "agents.intent": "xr",
+    "agents.qos_mode": "static",
+    "agents.static_policy_intent": "xr"
+   }
+  },
+  {
+   "label": "xr.fixed_dt",
+   "scheme": "ccrl_orch",
+   "overrides": {
+    "agents.intent": "xr",
+    "agents.qos_mode": "static",
+    "agents.static_policy_intent": "dt"
+   }
+  },
+  {
+   "label": "xr.fixed_ai",
+   "scheme": "ccrl_orch",
+   "overrides": {
+    "agents.intent": "xr",
+    "agents.qos_mode": "static",
+    "agents.static_policy_intent": "ai"
+   }
+  },
+  {
+   "label": "xr.fixed_sla",
+   "scheme": "ccrl_orch",
+   "overrides": {
+    "agents.intent": "xr",
+    "agents.qos_mode": "static",
+    "agents.static_policy": {
+     "shares": {
+      "xr": 0.45,
+      "bg": 0.25
+     },
+     "priority": [
+      "dt",
+      "bg",
+      "xr",
+      "ai"
+     ],
+     "reward": null
+    }
+   }
+  },
+  {
+   "label": "xr.orch",
+   "scheme": "ccrl_orch",
+   "overrides": {
+    "agents.intent": "xr"
+   }
+  },
+  {
+   "label": "xr.intent_rules",
+   "scheme": "ccrl_intent",
+   "overrides": {
+    "agents.intent": "xr"
+   }
+  },
+  {
+   "label": "dt.none",
+   "scheme": "ccrl",
+   "overrides": {
+    "agents.intent": "dt"
+   }
+  },
+  {
+   "label": "dt.fixed_bg0",
+   "scheme": "ccrl_orch",
+   "overrides": {
+    "agents.intent": "dt",
+    "agents.qos_mode": "static"
+   }
+  },
+  {
+   "label": "dt.fixed_xr",
+   "scheme": "ccrl_orch",
+   "overrides": {
+    "agents.intent": "dt",
+    "agents.qos_mode": "static",
+    "agents.static_policy_intent": "xr"
+   }
+  },
+  {
+   "label": "dt.fixed_dt",
+   "scheme": "ccrl_orch",
+   "overrides": {
+    "agents.intent": "dt",
+    "agents.qos_mode": "static",
+    "agents.static_policy_intent": "dt"
+   }
+  },
+  {
+   "label": "dt.fixed_ai",
+   "scheme": "ccrl_orch",
+   "overrides": {
+    "agents.intent": "dt",
+    "agents.qos_mode": "static",
+    "agents.static_policy_intent": "ai"
+   }
+  },
+  {
+   "label": "dt.fixed_sla",
+   "scheme": "ccrl_orch",
+   "overrides": {
+    "agents.intent": "dt",
+    "agents.qos_mode": "static",
+    "agents.static_policy": {
+     "shares": {
+      "xr": 0.45,
+      "bg": 0.25
+     },
+     "priority": [
+      "dt",
+      "bg",
+      "xr",
+      "ai"
+     ],
+     "reward": null
+    }
+   }
+  },
+  {
+   "label": "dt.orch",
+   "scheme": "ccrl_orch",
+   "overrides": {
+    "agents.intent": "dt"
+   }
+  },
+  {
+   "label": "dt.intent_rules",
+   "scheme": "ccrl_intent",
+   "overrides": {
+    "agents.intent": "dt"
+   }
+  },
+  {
+   "label": "ai.none",
+   "scheme": "ccrl",
+   "overrides": {
+    "agents.intent": "ai"
+   }
+  },
+  {
+   "label": "ai.fixed_bg0",
+   "scheme": "ccrl_orch",
+   "overrides": {
+    "agents.intent": "ai",
+    "agents.qos_mode": "static"
+   }
+  },
+  {
+   "label": "ai.fixed_xr",
+   "scheme": "ccrl_orch",
+   "overrides": {
+    "agents.intent": "ai",
+    "agents.qos_mode": "static",
+    "agents.static_policy_intent": "xr"
+   }
+  },
+  {
+   "label": "ai.fixed_dt",
+   "scheme": "ccrl_orch",
+   "overrides": {
+    "agents.intent": "ai",
+    "agents.qos_mode": "static",
+    "agents.static_policy_intent": "dt"
+   }
+  },
+  {
+   "label": "ai.fixed_ai",
+   "scheme": "ccrl_orch",
+   "overrides": {
+    "agents.intent": "ai",
+    "agents.qos_mode": "static",
+    "agents.static_policy_intent": "ai"
+   }
+  },
+  {
+   "label": "ai.fixed_sla",
+   "scheme": "ccrl_orch",
+   "overrides": {
+    "agents.intent": "ai",
+    "agents.qos_mode": "static",
+    "agents.static_policy": {
+     "shares": {
+      "xr": 0.45,
+      "bg": 0.25
+     },
+     "priority": [
+      "dt",
+      "bg",
+      "xr",
+      "ai"
+     ],
+     "reward": null
+    }
+   }
+  },
+  {
+   "label": "ai.orch",
+   "scheme": "ccrl_orch",
+   "overrides": {
+    "agents.intent": "ai"
+   }
+  },
+  {
+   "label": "ai.intent_rules",
+   "scheme": "ccrl_intent",
+   "overrides": {
+    "agents.intent": "ai"
+   }
+  },
+  {
+   "label": "bg_sla.none",
+   "scheme": "ccrl",
+   "overrides": {
+    "agents.intent": "bg_sla"
+   }
+  },
+  {
+   "label": "bg_sla.fixed_bg0",
+   "scheme": "ccrl_orch",
+   "overrides": {
+    "agents.intent": "bg_sla",
+    "agents.qos_mode": "static"
+   }
+  },
+  {
+   "label": "bg_sla.fixed_xr",
+   "scheme": "ccrl_orch",
+   "overrides": {
+    "agents.intent": "bg_sla",
+    "agents.qos_mode": "static",
+    "agents.static_policy_intent": "xr"
+   }
+  },
+  {
+   "label": "bg_sla.fixed_dt",
+   "scheme": "ccrl_orch",
+   "overrides": {
+    "agents.intent": "bg_sla",
+    "agents.qos_mode": "static",
+    "agents.static_policy_intent": "dt"
+   }
+  },
+  {
+   "label": "bg_sla.fixed_ai",
+   "scheme": "ccrl_orch",
+   "overrides": {
+    "agents.intent": "bg_sla",
+    "agents.qos_mode": "static",
+    "agents.static_policy_intent": "ai"
+   }
+  },
+  {
+   "label": "bg_sla.fixed_sla",
+   "scheme": "ccrl_orch",
+   "overrides": {
+    "agents.intent": "bg_sla",
+    "agents.qos_mode": "static",
+    "agents.static_policy": {
+     "shares": {
+      "xr": 0.45,
+      "bg": 0.25
+     },
+     "priority": [
+      "dt",
+      "bg",
+      "xr",
+      "ai"
+     ],
+     "reward": null
+    }
+   }
+  },
+  {
+   "label": "bg_sla.orch",
+   "scheme": "ccrl_orch",
+   "overrides": {
+    "agents.intent": "bg_sla"
+   }
+  },
+  {
+   "label": "bg_sla.intent_rules",
+   "scheme": "ccrl_intent",
+   "overrides": {
+    "agents.intent": "bg_sla"
+   }
+  }
+ ]
+}

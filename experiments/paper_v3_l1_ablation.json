@@ -1,0 +1,31 @@
+{
+ "name": "paper_v3_l1_ablation",
+ "preset": "multiclass_fl",
+ "ap_counts": [
+  16
+ ],
+ "description": "Does layer 1 matter once layer 2 resolves conflicts? Layer 2 over unlearned proposals (every AP proposes all links, or a random set), against ccrl. 16 APs, 100x100 m, same seeds as paper_v3.",
+ "overrides": {
+  "radio.area_x_m": 100.0,
+  "radio.area_y_m": 100.0,
+  "num_realizations": 500
+ },
+ "variants": [
+  {
+   "label": "coord_all",
+   "scheme": "coord_all"
+  },
+  {
+   "label": "coord_random",
+   "scheme": "coord_random"
+  },
+  {
+   "label": "ccrl",
+   "scheme": "ccrl"
+  },
+  {
+   "label": "ccrl_orch",
+   "scheme": "ccrl_orch"
+  }
+ ]
+}

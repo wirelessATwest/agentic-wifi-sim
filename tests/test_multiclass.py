@@ -5,6 +5,7 @@ import pytest
 
 from agentic_wifi_sim import SimConfig, run_scheme
 from agentic_wifi_sim.config import (
+    nesxr26_config,
     AI_CLASS,
     DIGITAL_TWIN_CLASS,
     DIGITAL_TWIN_LIDAR_CLASS,
@@ -30,7 +31,7 @@ def _model(*classes, work_conserving=True, n=2, seed=1, realization=0, dt=0.01):
 
 def test_nesxr_model_is_reproduced_exactly_by_multiclass_engine():
     for scheme in ("fixed", "rl", "frl"):
-        a = run_scheme(scheme, SimConfig(num_aps=8, num_steps=200), realizations=range(2))
+        a = run_scheme(scheme, nesxr26_config(num_aps=8, num_steps=200), realizations=range(2))
         b = run_scheme(scheme, nesxr_as_multiclass_config(num_aps=8, num_steps=200), realizations=range(2))
         for m in METRICS:
             np.testing.assert_array_equal(a.per_ap_mean[m], b.per_ap_mean[m], err_msg=f"{scheme} {m}")

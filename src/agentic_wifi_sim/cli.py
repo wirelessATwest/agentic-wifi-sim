@@ -58,7 +58,7 @@ def build_parser() -> argparse.ArgumentParser:
     sub = p.add_subparsers(dest="cmd", required=True)
     r = sub.add_parser("run", help="run one or more schemes")
     r.add_argument("--schemes", nargs="+", default=BASELINE_SCHEMES, choices=list(SCHEMES),
-                   help="default: the four NESXR schemes; agent schemes: crl, cfl, cfl_orch, cfl_llm, ccrl, ccrl_orch")
+                   help="default: the four NESXR schemes; agent schemes: crl, cfl, cfl_orch, cfl_llm, ccrl, ccrl_orch, ccrl_llm")
     r.add_argument("--aps", nargs="+", type=int, default=list(NESXR26_AP_COUNTS))
     r.add_argument("--realizations", type=int, default=None)
     r.add_argument("--steps", type=int, default=None)
@@ -100,7 +100,7 @@ def cmd_run(args: argparse.Namespace) -> Path:
         cfg = cfg.with_overrides(**overrides)
 
     out = args.out or Path("runs") / datetime.now().strftime("run_%Y%m%d_%H%M%S")
-    if "cfl_llm" in args.schemes and not any(k == "agents.llm_cache_path" for k in overrides):
+    if any(s.endswith("_llm") for s in args.schemes) and not any(k == "agents.llm_cache_path" for k in overrides):
         # keep the LLM decisions (cache + full request/response log) with the run
         cfg = cfg.with_overrides(**{"agents.llm_cache_path": str(out / "llm_cache.jsonl")})
     write_manifest(out, cfg, args.schemes, args.aps)

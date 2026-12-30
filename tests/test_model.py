@@ -42,13 +42,15 @@ def test_topology_power_matrix():
     assert np.array_equal(topo.neighbour_mask(1000.0), np.eye(2, dtype=bool))
 
 
-def test_phy_matches_scalar_formula():
-    radio = RadioConfig()
+@pytest.mark.parametrize("scaling", ["standard", "nesxr"])
+def test_phy_matches_scalar_formula(scaling):
+    radio = RadioConfig(interference_scaling=scaling)
     topo = build_topology(np.array([[0.0, 0.0], [30.0, 40.0], [120.0, 10.0]]), radio)
     phy = PhyModel(topo, radio)
     links = np.array([[1, 1], [1, 0], [0, 1]])
     out = phy.step(links)
     n, w = 3, radio.link_width_mhz
+    k = w if scaling == "nesxr" else 1.0
     noise = 10 ** (radio.noise_power_dbm / 10)
     for i in range(n):
         interf = sum(
@@ -56,7 +58,7 @@ def test_phy_matches_scalar_formula():
             for j in range(n) if j != i
         )
         sig = 10 ** (topo.rx_power_dbm[i, n + i] / 10)
-        expected = links[i].sum() * w * np.log2(1 + sig / (noise + w * interf))
+        expected = links[i].sum() * w * np.log2(1 + sig / (noise + k * interf))
         assert out.rate_mbps[i] == pytest.approx(expected, rel=1e-12)
     assert out.num_interferers.tolist() == [2, 1, 1]
 

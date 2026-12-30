@@ -59,8 +59,9 @@ def hotspot_aps(cfg: SimConfig, topo, r: int, event) -> np.ndarray:
 class _Scenario:
     """Applies a realization's events; the same changes for every scheme."""
 
-    def __init__(self, cfg: SimConfig, topo, r: int) -> None:
-        self.cfg, self.topo, self.r = cfg, topo, r
+    def __init__(self, cfg: SimConfig, topo, r: int, scheme=None) -> None:
+        self.cfg, self.topo, self.r, self.scheme = cfg, topo, r, scheme
+        self.intent = cfg.agents.intent
         self.by_step: dict[int, list] = {}
         for e in cfg.events:
             self.by_step.setdefault(e.step, []).append(e)
@@ -76,6 +77,11 @@ class _Scenario:
         for e in self.by_step.get(t, ()):
             if e.kind == "traffic_scale":
                 queues.scale_load(e.class_name, hotspot_aps(self.cfg, self.topo, self.r, e), e.factor)
+                continue
+            if e.kind == "intent":
+                self.intent = e.intent
+                if self.scheme is not None and hasattr(self.scheme, "set_intent"):
+                    self.scheme.set_intent(e.intent)
                 continue
             rng = self.rng(e)
             if e.kind == "foreign_aps":
@@ -104,6 +110,25 @@ class _Scenario:
         return phy
 
 
+def intent_weights(cfg: SimConfig) -> dict[str, dict[str, float]]:
+    """Per-intent utility weights over the QoE-bearing classes."""
+    from .config import INTENT_UTILITY
+
+    default = {c.name: c.qoe_weight for c in cfg.multiclass.classes if c.qoe != "none"}
+    return {k: (default if v == "default" else v) for k, v in INTENT_UTILITY.items()}
+
+
+def intent_utility(weights, intent: str, extra: dict[str, np.ndarray], qoe: np.ndarray) -> np.ndarray:
+    w = weights[intent]
+    num = np.zeros_like(qoe)
+    den = 0.0
+    for c, wc in w.items():
+        if f"{c}_qoe" in extra and wc > 0:
+            num = num + wc * extra[f"{c}_qoe"]
+            den += wc
+    return num / den if den > 0 else qoe
+
+
 def run_realization(scheme, cfg: SimConfig, layouts: np.ndarray, r: int):
     """Simulate one realization; returns (series dict of (T, N) arrays, queue model)."""
     topo = topology_for(cfg, layouts, r)
@@ -111,11 +136,14 @@ def run_realization(scheme, cfg: SimConfig, layouts: np.ndarray, r: int):
     queues = make_traffic_model(cfg, r)
     scheme.reset(r, topo.neighbour_mask(cfg.radio.neighbour_rssi_threshold_dbm))
     scheme.attach(topo, queues)
-    scenario = _Scenario(cfg, topo, r)
+    scenario = _Scenario(cfg, topo, r, scheme)
 
     T, N = cfg.num_steps, cfg.num_aps
     fl_class = cfg.agents.fl_overhead_class
     series = {m: np.zeros((T, N)) for m in METRICS}
+    utility = intent_weights(cfg) if cfg.traffic_model == "multiclass" else None
+    if utility is not None:
+        series["intent_qoe"] = np.zeros((T, N))
     for t in range(1, T + 1):
         if scenario.by_step:
             phy = scenario.apply(t, phy, queues)
@@ -146,6 +174,11 @@ def run_realization(scheme, cfg: SimConfig, layouts: np.ndarray, r: int):
         series["xr_throughput_mbps"][t - 1] = q.xr_throughput_bps / 1e6
         series["xr_delay_ms"][t - 1] = q.xr_delay_s * 1000.0
         series["qoe"][t - 1] = q.qoe
+        if utility is not None:
+            series["intent_qoe"][t - 1] = intent_utility(utility, scenario.intent, q.extra, q.qoe)
+    if scenario.first_step is not None and utility is not None:
+        post = series["intent_qoe"][scenario.first_step - 1:]
+        series["post_event_intent_qoe"] = np.broadcast_to(post.mean(axis=0), (T, N)).copy()
     if scenario.first_step is not None:
         # QoE after the first change, shown as a full-length series whose mean is the post-event mean
         post = series["qoe"][scenario.first_step - 1:]
@@ -176,8 +209,13 @@ def run_scheme(
             per_ap_mean.setdefault(m, np.zeros((R, N)))[k] = s.mean(axis=0)
             if traces is not None:
                 traces.setdefault(m, np.zeros((R, T, N), dtype=np.float32))[k] = s
-        for m, v in queues.final_stats().items():
+        finals = queues.final_stats()
+        for m, v in finals.items():
             per_ap_mean.setdefault(f"final_{m}", np.zeros((R, N)))[k] = v
+        if "bg_offered_mbps" in finals:
+            off = finals["bg_offered_mbps"]
+            per_ap_mean.setdefault("bg_delivery_ratio", np.zeros((R, N)))[k] = np.where(
+                off > 0, finals["bg_delivered_mbps"] / np.maximum(off, 1e-12), 1.0)
         worst_err = max(worst_err, queues.conservation_error_bits())
         for key, val in scheme.audit().items():
             audit.setdefault(key, []).append(val)

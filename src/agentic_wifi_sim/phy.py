@@ -2,16 +2,16 @@
 
 For AP i with link-selection vector ``l_i`` (binary, length L)::
 
-    rate_i [Mbps] = |l_i| * W * log2(1 + P_i / (N0 + W * I_i))
+    rate_i [Mbps] = |l_i| * W * log2(1 + P_i / (N0 + I_i))
     I_i           = sum_{j != i} P_{STA i <- AP j} * (l_i . l_j)
 
 with ``W`` the per-link width in MHz, powers in mW. This is an abstraction of
 multi-link aggregation, not an IEEE 802.11 MAC/PHY model: there is no
 contention, backoff, retransmission or rate adaptation.
 
-Note: interference is scaled by ``W`` but noise is not. That is how the NESXR
-model (and its MATLAB origin) defines it, and it is kept unchanged so results
-stay comparable. See docs/MODEL.md.
+``radio.interference_scaling = "nesxr"`` reproduces the NESXR 2026 code, which
+multiplies interference (but not noise) by ``W`` in MHz: P_i / (N0 + W * I_i).
+The NESXR presets use it so their logs can be reproduced. See docs/MODEL.md.
 """
 
 from __future__ import annotations
@@ -84,7 +84,8 @@ class PhyModel:
         if self.external_mw is not None:
             interference = interference + (links * self.external_mw).sum(axis=1)
         bw = links.sum(axis=1).astype(float)
-        sinr = self.signal_mw / (self.noise_mw + w * interference)
+        scale = w if self.radio.interference_scaling == "nesxr" else 1.0
+        sinr = self.signal_mw / (self.noise_mw + scale * interference)
         rate = (bw * w) * np.log2(1.0 + sinr)
         return PhyOutcome(
             rate_mbps=rate,
