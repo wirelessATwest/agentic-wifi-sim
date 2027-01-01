@@ -181,6 +181,20 @@ intent (the XR policy is the only good one for XR and costs 0.19 on DT). For
 beat the best fixed policy by +0.040 ± 0.006 and `ccrl_orch` by +0.018 ± 0.005.
 The rule table was tuned on seed 777, the sweeps use seed 100.
 
+### Running the LLM layer on an open model (Qwen, GPT, vLLM)
+
+`agents.llm_backend = "openai_compatible"` sends the same prompts and JSON schema
+to any server with the OpenAI chat-completions interface, at
+`agents.llm_base_url` (default `http://localhost:11434/v1`, a local Ollama).
+`agents.llm_model` names the model there, for example `qwen2.5:7b`. A key, if the
+server needs one (the OpenAI API does, Ollama does not), is read from
+`OPENAI_API_KEY`. `experiments/paper_v3_intent_qwen.json` and
+`paper_v3_intent_change_qwen.json` are the LLM intent experiments on a local
+Qwen. With Ollama: install it from ollama.com, run `ollama pull qwen2.5:7b`, keep
+the Ollama app running, then run the sweep as usual. Every answer is cached as
+for Claude, and `agents.llm_timeout_s` (default 600 s) allows for slow CPU-only
+models.
+
 ## Scenario events
 
 `SimConfig.events` (see `EventConfig`) change the network during a realization,

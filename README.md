@@ -128,3 +128,13 @@ backlog proxy, not a measured packet delay. There is one STA per AP. See
 
 Developed as part of research funded by the European Union's Horizon 2020 research
 and innovation programme under the Marie Skłodowska-Curie grant agreement No 945380.
+
+## Figures and results of a run
+
+```bash
+python plot_results.py                    # the newest folder in runs/
+python plot_results.py runs/<run folder>  # a given run
+```
+
+Writes the figures to `<run folder>/figures` and prints a results table, also saved as
+`<run folder>/results_table.csv`.

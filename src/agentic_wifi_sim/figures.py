@@ -54,6 +54,7 @@ LABELS = {
     "orch": "QoS orchestrator (intent-blind)",
     "intent_rules": "Intent rules (L3)",
     "llm": "LLM orchestrator (L3)",
+    "qwen": "Local Qwen orchestrator (L3)",
 }
 INTENT_NAMES = {"balanced": "Balanced", "xr": "Protect XR", "dt": "Fresh DT", "ai": "AI deadlines",
                 "bg_sla": "Background SLA\n(no rule)"}

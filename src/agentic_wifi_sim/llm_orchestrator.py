@@ -205,6 +205,47 @@ class LLMCache:
 
 # Test hook: replace to inject a fake model. None means the real API.
 COMPLETE_FN: CompleteFn | None = None
+
+
+def openai_compatible_payload(request: dict[str, Any]) -> dict[str, Any]:
+    """The same request in the OpenAI chat-completions format."""
+    schema = request["output_config"]["format"]["schema"]
+    return {
+        "model": request["model"],
+        "messages": [{"role": "system", "content": request["system"]}, *request["messages"]],
+        "max_tokens": request["max_tokens"],
+        "temperature": 0,
+        "response_format": {"type": "json_schema",
+                            "json_schema": {"name": "orchestrator_decision", "strict": True, "schema": schema}},
+    }
+
+
+def openai_compatible_complete(request: dict[str, Any], base_url: str, timeout_s: float) -> str:
+    """Call an OpenAI-compatible chat-completions server (Ollama, vLLM, OpenAI).
+
+    Uses only the standard library. The key, if the server needs one, is read
+    from ``OPENAI_API_KEY``; a local Ollama needs none.
+    """
+    import urllib.error
+    import urllib.request
+
+    headers = {"Content-Type": "application/json"}
+    key = os.environ.get("OPENAI_API_KEY")
+    if key:
+        headers["Authorization"] = f"Bearer {key}"
+    req = urllib.request.Request(base_url.rstrip("/") + "/chat/completions",
+                                 data=json.dumps(openai_compatible_payload(request)).encode(),
+                                 headers=headers, method="POST")
+    try:
+        with urllib.request.urlopen(req, timeout=timeout_s) as resp:
+            body = json.loads(resp.read().decode())
+    except urllib.error.URLError as e:
+        raise RuntimeError(f"LLM server at {base_url} did not answer ({e}). Is it running? "
+                           "For Ollama: start the Ollama app, then 'ollama pull <model>'.") from e
+    choice = body["choices"][0]
+    if choice.get("finish_reason") == "length":
+        raise RuntimeError("LLM orchestrator response hit max_tokens; raise agents.llm_max_tokens")
+    return choice["message"].get("content") or ""
 _CACHES: dict[str, LLMCache] = {}
 
 
@@ -226,7 +267,12 @@ class LLMOrchestrator(Orchestrator):
         self.cache_hits = 0
         self.failures = 0
         self.cache = _cache_for(a.llm_cache_path)
-        self.complete = COMPLETE_FN or anthropic_complete
+        if COMPLETE_FN is not None:
+            self.complete = COMPLETE_FN
+        elif a.llm_backend == "openai_compatible":
+            self.complete = lambda req: openai_compatible_complete(req, a.llm_base_url, a.llm_timeout_s)
+        else:
+            self.complete = anthropic_complete
         self.intent = a.intent
         self.intent_changed_at: int | None = None
         # with the QoS levers the LLM sets the first policy at step 1, as the rule table does
