@@ -61,7 +61,7 @@
    "scheme": "ccrl_llm",
    "overrides": {
     "agents.intent": "balanced",
-    "agents.llm_backend": "openai_compatible",
+    "agents.llm_backend": "ollama",
     "agents.llm_model": "qwen2.5:7b"
    }
   },
@@ -85,7 +85,7 @@
    "scheme": "ccrl_llm",
    "overrides": {
     "agents.intent": "xr",
-    "agents.llm_backend": "openai_compatible",
+    "agents.llm_backend": "ollama",
     "agents.llm_model": "qwen2.5:7b"
    }
   },
@@ -109,7 +109,7 @@
    "scheme": "ccrl_llm",
    "overrides": {
     "agents.intent": "dt",
-    "agents.llm_backend": "openai_compatible",
+    "agents.llm_backend": "ollama",
     "agents.llm_model": "qwen2.5:7b"
    }
   },
@@ -133,7 +133,7 @@
    "scheme": "ccrl_llm",
    "overrides": {
     "agents.intent": "ai",
-    "agents.llm_backend": "openai_compatible",
+    "agents.llm_backend": "ollama",
     "agents.llm_model": "qwen2.5:7b"
    }
   },
@@ -157,7 +157,7 @@
    "scheme": "ccrl_llm",
    "overrides": {
     "agents.intent": "bg_sla",
-    "agents.llm_backend": "openai_compatible",
+    "agents.llm_backend": "ollama",
     "agents.llm_model": "qwen2.5:7b"
    }
   }

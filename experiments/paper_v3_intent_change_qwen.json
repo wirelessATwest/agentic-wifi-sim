@@ -4,7 +4,7 @@
  "ap_counts": [
   16
  ],
- "description": "A local open LLM (Qwen via Ollama) as layer 3 when the intent changes (balanced, xr at step 400, ai at 700). About 13 LLM calls per realization. Change agents.llm_model to use another Ollama model; agents.llm_base_url points at the server.",
+ "description": "A local open LLM (Qwen via Ollama) as layer 3 when the intent changes (balanced, xr at step 400, ai at 700). About 11 LLM calls per realization. Change agents.llm_model to use another Ollama model; agents.llm_base_url points at the server.",
  "overrides": {
   "radio.area_x_m": 100.0,
   "radio.area_y_m": 100.0,
@@ -71,7 +71,7 @@
    "scheme": "ccrl_llm",
    "overrides": {
     "agents.intent": "balanced",
-    "agents.llm_backend": "openai_compatible",
+    "agents.llm_backend": "ollama",
     "agents.llm_model": "qwen2.5:7b"
    }
   }
