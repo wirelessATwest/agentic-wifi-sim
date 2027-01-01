@@ -71,7 +71,7 @@
    "scheme": "ccrl_llm",
    "overrides": {
     "agents.intent": "balanced",
-    "agents.llm_backend": "openai_compatible",
+    "agents.llm_backend": "ollama",
     "agents.llm_model": "qwen2.5:7b"
    }
   }

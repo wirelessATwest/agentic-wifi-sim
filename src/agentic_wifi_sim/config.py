@@ -263,8 +263,12 @@ class AgentConfig:
     # "anthropic": the Claude API. "openai_compatible": any server with the
     # OpenAI chat-completions interface, e.g. a local Ollama or vLLM serving an
     # open model such as Qwen, or the OpenAI API itself (see docs/AGENTS.md)
+    # "ollama": Ollama's own API (sets the context size and can turn thinking off;
+    # the recommended way to run a local open model)
     llm_backend: str = "anthropic"
     llm_base_url: str = "http://localhost:11434/v1"  # Ollama's default address
+    llm_num_ctx: int = 8192  # ollama backend: context window requested per call
+    llm_think: bool = False  # ollama backend: let thinking models think first
     llm_timeout_s: float = 600.0  # a local model on CPU can be slow
     llm_model: str = "claude-opus-5-6"
     llm_effort: str = "medium"  # low | medium | high | xhigh | max
@@ -276,8 +280,8 @@ class AgentConfig:
     llm_cache_path: str = "llm_cache.jsonl"
 
     def __post_init__(self) -> None:
-        if self.llm_backend not in ("anthropic", "openai_compatible"):
-            raise ValueError("llm_backend must be 'anthropic' or 'openai_compatible'")
+        if self.llm_backend not in ("anthropic", "openai_compatible", "ollama"):
+            raise ValueError("llm_backend must be 'anthropic', 'openai_compatible' or 'ollama'")
         if self.llm_mode not in ("cached", "replay", "live"):
             raise ValueError(f"unknown llm_mode {self.llm_mode!r}")
         if self.coordination_rule not in ("proposal", "grant"):

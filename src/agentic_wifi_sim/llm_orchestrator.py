@@ -220,6 +220,60 @@ def openai_compatible_payload(request: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def ollama_payload(request: dict[str, Any], num_ctx: int, think: bool) -> dict[str, Any]:
+    """The same request for Ollama's own /api/chat: JSON-schema output, a fixed
+    context size (so the ~2k-token prompt is never cut) and thinking off."""
+    return {
+        "model": request["model"],
+        "messages": [{"role": "system", "content": request["system"]}, *request["messages"]],
+        "stream": False,
+        "format": request["output_config"]["format"]["schema"],
+        "think": think,
+        "options": {"num_ctx": num_ctx, "temperature": 0, "num_predict": request["max_tokens"]},
+    }
+
+
+def ollama_complete(request: dict[str, Any], base_url: str, timeout_s: float, num_ctx: int, think: bool) -> str:
+    """Call a local Ollama through its own API (standard library only)."""
+    import urllib.error
+    import urllib.request
+
+    root = base_url.rstrip("/")
+    if root.endswith("/v1"):
+        root = root[: -len("/v1")]
+    payload = ollama_payload(request, num_ctx, think)
+
+    def post(p: dict[str, Any]) -> dict[str, Any]:
+        req = urllib.request.Request(root + "/api/chat", data=json.dumps(p).encode(),
+                                     headers={"Content-Type": "application/json"}, method="POST")
+        with urllib.request.urlopen(req, timeout=timeout_s) as resp:
+            return json.loads(resp.read().decode())
+
+    try:
+        try:
+            body = post(payload)
+        except urllib.error.HTTPError as e:
+            detail = e.read().decode(errors="replace")
+            if e.code == 400 and "think" in detail.lower():  # a model without a thinking switch
+                payload.pop("think")
+                body = post(payload)
+            else:
+                raise urllib.error.HTTPError(e.url, e.code, detail, e.headers, None) from e
+    except urllib.error.HTTPError as e:
+        detail = str(e.msg)[:300]
+        raise RuntimeError(f"Ollama refused the request ({e.code}): {detail}. Is the model pulled "
+                           f"('ollama pull {request['model']}')?") from e
+    except (urllib.error.URLError, TimeoutError, ConnectionError) as e:
+        raise RuntimeError(f"Ollama at {root} did not answer ({e}). Is the Ollama app running? A slow model "
+                           "may need a larger agents.llm_timeout_s, or --workers 1 so requests do not queue.") from e
+    if body.get("done_reason") == "length":
+        raise RuntimeError("LLM orchestrator response hit max_tokens; raise agents.llm_max_tokens")
+    if body.get("prompt_eval_count") and body["prompt_eval_count"] >= num_ctx:
+        raise RuntimeError(f"The prompt filled the whole {num_ctx}-token context and may have been cut; "
+                           "raise agents.llm_num_ctx")
+    return (body.get("message") or {}).get("content") or ""
+
+
 def openai_compatible_complete(request: dict[str, Any], base_url: str, timeout_s: float) -> str:
     """Call an OpenAI-compatible chat-completions server (tested design: a local Ollama).
 
@@ -274,6 +328,9 @@ class LLMOrchestrator(Orchestrator):
         self.cache = _cache_for(a.llm_cache_path)
         if COMPLETE_FN is not None:
             self.complete = COMPLETE_FN
+        elif a.llm_backend == "ollama":
+            self.complete = lambda req: ollama_complete(req, a.llm_base_url, a.llm_timeout_s, a.llm_num_ctx,
+                                                        a.llm_think)
         elif a.llm_backend == "openai_compatible":
             self.complete = lambda req: openai_compatible_complete(req, a.llm_base_url, a.llm_timeout_s)
         else:

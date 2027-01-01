@@ -181,24 +181,27 @@ intent (the XR policy is the only good one for XR and costs 0.19 on DT). For
 beat the best fixed policy by +0.040 ± 0.006 and `ccrl_orch` by +0.018 ± 0.005.
 The rule table was tuned on seed 777, the sweeps use seed 100.
 
-### Running the LLM layer on an open model (Qwen, GPT, vLLM)
+### Running the LLM layer on an open model (Qwen and others)
 
-`agents.llm_backend = "openai_compatible"` sends the same prompts and JSON schema
-to any server with the OpenAI chat-completions interface, at
-`agents.llm_base_url` (default `http://localhost:11434/v1`, a local Ollama).
-`agents.llm_model` names the model there, for example `qwen2.5:7b`. A key, if the
-server needs one (the OpenAI API does, Ollama does not), is read from
-`OPENAI_API_KEY`. `experiments/paper_v3_intent_qwen.json` and
-`paper_v3_intent_change_qwen.json` are the LLM intent experiments on a local
-Qwen. With Ollama: install it from ollama.com, set the environment variable
-`OLLAMA_CONTEXT_LENGTH=8192` (the prompt is about 2k tokens and Ollama's default
-context can be smaller, which would cut it silently), start Ollama, run
-`ollama pull qwen2.5:7b`, then run the sweep with `--workers 1`: Ollama answers
-one request at a time, so parallel workers would only queue. The OpenAI API
-itself is untested: newer reasoning models may reject `max_tokens` or
-`temperature`. Every answer is cached as
-for Claude, and `agents.llm_timeout_s` (default 600 s) allows for slow CPU-only
-models.
+Two backends send the same prompts and JSON schema to a non-Claude model:
+
+- `agents.llm_backend = "ollama"` (recommended for a local model): Ollama's own
+  `/api/chat` at `agents.llm_base_url` (default `http://localhost:11434/v1`; the
+  `/v1` is dropped). It asks for `agents.llm_num_ctx` tokens of context (default
+  8192, so the ~2k-token prompt is never cut, and raises an error if the prompt
+  fills the context), temperature 0, and turns thinking off (`agents.llm_think =
+  false`; models without a thinking switch are retried without it).
+- `agents.llm_backend = "openai_compatible"`: any OpenAI chat-completions server
+  (vLLM, or the OpenAI API with `OPENAI_API_KEY`). It cannot set Ollama's context
+  size or thinking, and the OpenAI API itself is untested: newer reasoning
+  models may reject `max_tokens` or `temperature`.
+
+`experiments/paper_v3_intent_qwen.json` and `paper_v3_intent_change_qwen.json` use
+the `ollama` backend with `qwen2.5:7b`; change `agents.llm_model` in the file for
+another model. Install Ollama from ollama.com, run `ollama pull <model>`, keep the
+Ollama app running and run the sweep with `--workers 1` (Ollama answers one
+request at a time). Answers are cached as for Claude; `agents.llm_timeout_s`
+(default 600 s) allows for slow models.
 
 ## Scenario events
 
