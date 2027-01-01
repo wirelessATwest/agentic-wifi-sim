@@ -190,8 +190,13 @@ to any server with the OpenAI chat-completions interface, at
 server needs one (the OpenAI API does, Ollama does not), is read from
 `OPENAI_API_KEY`. `experiments/paper_v3_intent_qwen.json` and
 `paper_v3_intent_change_qwen.json` are the LLM intent experiments on a local
-Qwen. With Ollama: install it from ollama.com, run `ollama pull qwen2.5:7b`, keep
-the Ollama app running, then run the sweep as usual. Every answer is cached as
+Qwen. With Ollama: install it from ollama.com, set the environment variable
+`OLLAMA_CONTEXT_LENGTH=8192` (the prompt is about 2k tokens and Ollama's default
+context can be smaller, which would cut it silently), start Ollama, run
+`ollama pull qwen2.5:7b`, then run the sweep with `--workers 1`: Ollama answers
+one request at a time, so parallel workers would only queue. The OpenAI API
+itself is untested: newer reasoning models may reject `max_tokens` or
+`temperature`. Every answer is cached as
 for Claude, and `agents.llm_timeout_s` (default 600 s) allows for slow CPU-only
 models.
 

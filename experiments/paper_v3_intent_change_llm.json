@@ -4,7 +4,7 @@
  "ap_counts": [
   16
  ],
- "description": "LLM layer 3 when the intent changes (balanced, xr at step 400, ai at 700). About 13 LLM calls per realization.",
+ "description": "LLM layer 3 when the intent changes (balanced, xr at step 400, ai at 700). About 11 LLM calls per realization.",
  "overrides": {
   "radio.area_x_m": 100.0,
   "radio.area_y_m": 100.0,

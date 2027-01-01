@@ -221,7 +221,11 @@ def openai_compatible_payload(request: dict[str, Any]) -> dict[str, Any]:
 
 
 def openai_compatible_complete(request: dict[str, Any], base_url: str, timeout_s: float) -> str:
-    """Call an OpenAI-compatible chat-completions server (Ollama, vLLM, OpenAI).
+    """Call an OpenAI-compatible chat-completions server (tested design: a local Ollama).
+
+    With Ollama, set OLLAMA_CONTEXT_LENGTH=8192 before starting it: the prompt is
+    about 2k tokens and Ollama's default context can be smaller. Newer OpenAI
+    reasoning models may reject ``max_tokens``/``temperature``; untested.
 
     Uses only the standard library. The key, if the server needs one, is read
     from ``OPENAI_API_KEY``; a local Ollama needs none.
@@ -239,9 +243,10 @@ def openai_compatible_complete(request: dict[str, Any], base_url: str, timeout_s
     try:
         with urllib.request.urlopen(req, timeout=timeout_s) as resp:
             body = json.loads(resp.read().decode())
-    except urllib.error.URLError as e:
+    except (urllib.error.URLError, TimeoutError, ConnectionError) as e:
         raise RuntimeError(f"LLM server at {base_url} did not answer ({e}). Is it running? "
-                           "For Ollama: start the Ollama app, then 'ollama pull <model>'.") from e
+                           "For Ollama: start the Ollama app, then 'ollama pull <model>'. A slow model "
+                           "may need a larger agents.llm_timeout_s, or --workers 1 so requests do not queue.") from e
     choice = body["choices"][0]
     if choice.get("finish_reason") == "length":
         raise RuntimeError("LLM orchestrator response hit max_tokens; raise agents.llm_max_tokens")
